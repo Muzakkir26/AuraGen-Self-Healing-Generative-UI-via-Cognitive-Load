@@ -26,3 +26,6 @@ Thumbs.db
 # Local scratch files
 server/test.js
 server/testAPI.js
+server/demoScore.js
+server/demoSecurity.js
+server/demoLiveAPI.js
