@@ -41,7 +41,7 @@ main form label { letter-spacing: .055em; }
 .aura-hero::after { width: 260px; height: 260px; right: 130px; bottom: -205px; border: 1px solid rgba(255,255,255,.16); box-shadow: 0 0 0 28px rgba(255,255,255,.035), 0 0 0 58px rgba(255,255,255,.025); }
 .aura-hero-grid { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: 24px; }
 .aura-hero-stat { min-width: 150px; padding: 15px 17px; border: 1px solid rgba(255,255,255,.16); border-radius: 16px; background: rgba(255,255,255,.09); backdrop-filter: blur(12px); }
-.aura-step-label { color: #7b72e9; background: #f0efff; border: 1px solid #e4e1ff; border-radius: 999px; padding: 5px 10px; font-size: 10px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; }
+.aura-step-label { white-space: nowrap; color: #7b72e9; background: #f0efff; border: 1px solid #e4e1ff; border-radius: 999px; padding: 5px 10px; font-size: 10px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; }
 .aura-footer { color: #8993a7; }
 
 @keyframes page-enter { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }

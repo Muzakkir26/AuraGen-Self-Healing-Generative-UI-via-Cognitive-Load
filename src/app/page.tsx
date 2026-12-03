@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { InfotactHeader } from '@/components/portal/InfotactHeader';
 import { ComplexFinancialForm } from '@/components/portal/ComplexFinancialForm';
 import { TelemetryMonitorHUD } from '@/components/telemetry/TelemetryMonitorHUD';
@@ -9,6 +9,8 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { DynamicRenderer } from '@/components/DynamicRenderer';
 import { requestHealedUi, type FieldValues, type UiMessage } from '@/lib/healUi';
+import { ApplicationSidebar } from '@/components/portal/ApplicationSidebar';
+import { computeProgress, type FormValues } from '@/lib/formFields';
 import {
   Sparkles,
   FileCode,
@@ -29,6 +31,14 @@ export default function AuraGenPortalPage() {
   const [appliedValues, setAppliedValues] = useState<FieldValues | null>(null);
   // Score that caused the trigger (the live score keeps moving and decays afterwards).
   const [triggerScore, setTriggerScore] = useState<number | null>(null);
+  // Field the backend is preparing help for (loading panel), and how often help opened this visit.
+  const [healPendingField, setHealPendingField] = useState<string | null>(null);
+  const [assistCount, setAssistCount] = useState<number>(0);
+  // Bumped when the user closes the panel, so a late reply for an old request is ignored.
+  const healRequestRef = useRef<number>(0);
+  const [formValues, setFormValues] = useState<FormValues>({});
+  const [draftSavedAt, setDraftSavedAt] = useState<Date | null>(null);
+  const progress = useMemo(() => computeProgress(formValues), [formValues]);
 
   // Check URL query param ?debug=true or NEXT_PUBLIC_SHOW_DEBUG=true
   useEffect(() => {
@@ -69,16 +79,26 @@ export default function AuraGenPortalPage() {
       setTriggerScore(response.score);
       // Ask the backend for a generated wizard for the stuck field, using the live telemetry.
       if (payload) {
+        const requestId = ++healRequestRef.current;
+        const isCurrent = () => requestId === healRequestRef.current;
+        setHealUi(null);
+        setHealPendingField(payload.fieldName);
         requestHealedUi(payload)
           .then((reply) => {
+            if (!isCurrent()) return;
             // The alert is already showing, so always give the user something: the wizard or the help panel.
             setHealUi(
               reply.ui ?? { type: 'ui.fallback', sessionId: 'local', targetFieldId: payload.fieldName, reason: 'no-guided-help' }
             );
+            setAssistCount((n) => n + 1);
           })
           .catch((err) => {
+            if (!isCurrent()) return;
             console.warn('heal-ui unavailable, showing the static help', err);
             setHealUi({ type: 'ui.fallback', sessionId: 'local', targetFieldId: payload.fieldName, reason: 'backend-unreachable' });
+          })
+          .finally(() => {
+            if (isCurrent()) setHealPendingField(null);
           });
       }
       setStuckField(response.stuckField ?? '');
@@ -107,10 +127,17 @@ export default function AuraGenPortalPage() {
 
   const connBadge = getConnectionBadge();
 
+  const closeHealUi = () => {
+    healRequestRef.current += 1;
+    setHealPendingField(null);
+    setHealUi(null);
+    resetTelemetry();
+  };
+
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col selection:bg-blue-100 selection:text-blue-900">
       {/* Infotact Header */}
-      <InfotactHeader isDebug={isDebug} connectionStatus={connectionStatus} />
+      <InfotactHeader isDebug={isDebug} connectionStatus={connectionStatus} active="application" />
 
       {/* DEBUG-ONLY: Sub-Navigation Tabs */}
       {isDebug && (
@@ -192,8 +219,9 @@ export default function AuraGenPortalPage() {
       )}
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-9 md:py-11">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-9 md:py-11">
         {(!isDebug || activeTab === 'portal') && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
           <ComplexFinancialForm
             onFieldFocus={handleFieldFocus}
             onFieldChange={handleFieldChange}
@@ -202,28 +230,32 @@ export default function AuraGenPortalPage() {
             stuckField={stuckField}
             savedValue={savedValue}
             cognitiveScore={isTriggered && triggerScore !== null ? triggerScore : cognitiveScore}
-            onReset={() => {
-              setHealUi(null);
-              resetTelemetry();
-            }}
+            onReset={closeHealUi}
             isDebug={isDebug}
             appliedValues={appliedValues}
+            onValuesChange={setFormValues}
+            onDraftSaved={setDraftSavedAt}
             healedUi={
               <DynamicRenderer
                 ui={healUi}
-                currentValues={fieldValues}
+                pendingFieldId={healPendingField}
+                // The form's own values are the newest (they include values copied back from earlier help).
+                currentValues={{ ...fieldValues, ...formValues }}
                 onSubmit={(values) => {
                   setAppliedValues(values);
-                  setHealUi(null);
-                  resetTelemetry();
+                  closeHealUi();
                 }}
-                onDismiss={() => {
-                  setHealUi(null);
-                  resetTelemetry();
-                }}
+                onDismiss={closeHealUi}
               />
             }
           />
+          <ApplicationSidebar
+            progress={progress}
+            assistCount={assistCount}
+            assistPending={healPendingField !== null}
+            savedAt={draftSavedAt}
+          />
+          </div>
         )}
 
         {/* DEBUG-ONLY: Contract Inspector Tab */}

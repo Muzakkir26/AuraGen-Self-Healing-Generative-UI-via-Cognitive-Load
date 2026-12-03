@@ -17,6 +17,7 @@ var { validateTelemetryRequest } = require("../schemas/requestSchema");
 var { validateTelemetryResponse } = require("../schemas/responseSchema");
 var agentService = require("../ai/agentService");
 var financialForm = require("../forms/financialForm");
+var insights = require("../insights");
 
 var router = express.Router();
 
@@ -50,17 +51,22 @@ router.post("/heal-ui", async function (req, res, next) {
     }
     var reply = Object.assign({}, base.data, { ui: null, generation: null });
 
-    if (!triggerAI) return res.status(200).json(reply);
+    if (!triggerAI) {
+      insights.record({ fieldId: data.fieldName, score: score, triggered: false });
+      return res.status(200).json(reply);
+    }
 
     var request = financialForm.toGenerationRequest(data, sessionId);
     if (!request) {
       reply.ui = { type: "ui.fallback", sessionId: sessionId, targetFieldId: data.fieldName, reason: "unknown-field" };
+      insights.record({ fieldId: data.fieldName, score: score, triggered: true, outcome: "fallback", reason: "unknown-field" });
       return res.status(200).json(reply);
     }
 
     var key = sessionId + "|" + request.frictionPoint.fieldId;
     if (agentService.cooldown.check(key, Date.now())) {
       reply.ui = { type: "ui.fallback", sessionId: sessionId, targetFieldId: request.frictionPoint.fieldId, reason: "cooldown" };
+      insights.record({ fieldId: data.fieldName, score: score, triggered: true, outcome: "fallback", reason: "cooldown" });
       return res.status(200).json(reply);
     }
 
@@ -72,6 +78,15 @@ router.post("/heal-ui", async function (req, res, next) {
       "| Cache:", result.meta.cacheHit, "| Latency:", result.meta.latencyMs + "ms");
 
     reply.ui = agentService.toUiMessage(request, result);
+    insights.record({
+      fieldId: data.fieldName,
+      score: score,
+      triggered: true,
+      outcome: reply.ui && reply.ui.type === "ui.generated" ? "generated" : "fallback",
+      reason: reply.ui && reply.ui.type === "ui.fallback" ? reply.ui.reason : null,
+      cacheHit: Boolean(result.meta && result.meta.cacheHit),
+      latencyMs: result.meta && typeof result.meta.latencyMs === "number" ? result.meta.latencyMs : undefined,
+    });
     reply.generation = {
       status: result.status,
       componentName: result.componentName,
@@ -82,6 +97,12 @@ router.post("/heal-ui", async function (req, res, next) {
   } catch (err) {
     next(err);
   }
+});
+
+// GET /api/insights: what heal-ui has done since the server started (no typed values).
+router.get("/insights", function (req, res) {
+  var recent = Math.min(100, Math.max(1, Number(req.query.recent) || 20));
+  res.status(200).json(Object.assign({ success: true }, insights.summary({ recent: recent })));
 });
 
 module.exports = router;

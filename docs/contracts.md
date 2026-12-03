@@ -254,3 +254,28 @@ How `userInput` becomes `ui.initialValues` (`seedValue` in `server/forms/financi
 `savedValue` always echoes `userInput` as sent.
 
 Cross-origin calls from the Next.js dev server are allowed for the origins in `CORS_ORIGIN` (default `http://localhost:3000`).
+
+## 10. Insights (frontend → backend, HTTP)
+
+`GET /api/insights?recent=20` returns what `/api/heal-ui` has done since the server started. It is kept in memory (last 500 requests) and resets on restart. Typed values and session ids are never stored.
+
+```json
+{
+  "success": true,
+  "since": 1764790000000,
+  "totals": {
+    "requests": 3, "triggers": 2, "generated": 1, "fallbacks": 1, "cacheHits": 0,
+    "avgTriggerScore": 85, "avgGenerationMs": 40, "p95GenerationMs": 40
+  },
+  "fields": [{ "fieldId": "annual_income", "triggers": 2, "generated": 1, "fallback": 1, "avgScore": 85 }],
+  "fallbackReasons": { "cooldown": 1 },
+  "recent": [
+    { "at": 1764790005000, "fieldId": "annual_income", "score": 85, "triggered": true,
+      "outcome": "fallback", "reason": "cooldown", "cacheHit": false, "latencyMs": null }
+  ]
+}
+```
+
+- `recent`: triggered requests only, newest first; `recent` query is clamped to 1–100.
+- `avgGenerationMs` / `p95GenerationMs`: generated wizards that were not served from the cache; `null` when there are none.
+- Fallback `reason`: `cooldown`, `unknown-field`, or the agent status (`rejected`, `error`).

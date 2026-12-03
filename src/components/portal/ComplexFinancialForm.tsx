@@ -17,6 +17,22 @@ import {
   RefreshCw,
   Flame,
 } from 'lucide-react';
+import { fieldLabel, maskTaxId, type FormValues } from '@/lib/formFields';
+
+/** Draft kept in sessionStorage (this tab only). tax_id is left out on purpose. */
+const DRAFT_KEY = 'auragen.draft.v1';
+const NOT_SAVED_IN_DRAFT = ['tax_id'];
+const FINANCIAL_FIELDS = ['annual_income', 'tax_id', 'monthly_debt', 'collateral_valuation'];
+
+function newReference() {
+  return `CF-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+}
+
+function money(value: string) {
+  if (!value) return '';
+  const n = Number(value);
+  return Number.isFinite(n) ? `$${n.toLocaleString()}` : value;
+}
 
 interface ComplexFinancialFormProps {
   onFieldFocus: (fieldName: string, value: string) => void;
@@ -32,6 +48,10 @@ interface ComplexFinancialFormProps {
   healedUi?: React.ReactNode;
   /** Values the user completed in the guided help; merged into the form when they change. */
   appliedValues?: Record<string, string | boolean | number> | null;
+  /** Called with all form values whenever they change (progress, wizard starting values). */
+  onValuesChange?: (values: FormValues) => void;
+  /** Called after the draft is saved on this device (null once it is cleared). */
+  onDraftSaved?: (at: Date | null) => void;
 }
 
 export function ComplexFinancialForm({
@@ -46,6 +66,8 @@ export function ComplexFinancialForm({
   isDebug = false,
   healedUi,
   appliedValues,
+  onValuesChange,
+  onDraftSaved,
 }: ComplexFinancialFormProps) {
   // Empty initial values with placeholders as requested (no hardcoded prefilled values)
   const [formData, setFormData] = useState({
@@ -62,6 +84,48 @@ export function ComplexFinancialForm({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string>('');
   const [taxIdError, setTaxIdError] = useState<string>('');
+  const [reference, setReference] = useState<string>('');
+  const [draftLoaded, setDraftLoaded] = useState<boolean>(false);
+
+  // Restore the draft from this tab (after mount, so server and client render the same markup).
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem(DRAFT_KEY);
+      if (raw) {
+        const saved = JSON.parse(raw) as Record<string, unknown>;
+        setFormData((prev) => {
+          const next = { ...prev };
+          for (const key of Object.keys(prev)) {
+            if (NOT_SAVED_IN_DRAFT.includes(key) || saved[key] === undefined) continue;
+            (next as Record<string, string | boolean>)[key] =
+              key === 'covenant_compliance' ? saved[key] === true : String(saved[key]);
+          }
+          return next;
+        });
+      }
+    } catch {
+      // A broken draft is ignored; the form starts empty.
+    }
+    setDraftLoaded(true);
+  }, []);
+
+  // Report values upward and save the draft a moment after the user stops typing.
+  useEffect(() => {
+    onValuesChange?.(formData);
+    if (!draftLoaded || isSubmitted) return;
+    const timer = window.setTimeout(() => {
+      try {
+        const draft: Record<string, string | boolean> = { ...formData };
+        for (const key of NOT_SAVED_IN_DRAFT) delete draft[key];
+        window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+        onDraftSaved?.(new Date());
+      } catch {
+        // Storage can be full or blocked; the form keeps working without a draft.
+      }
+    }, 400);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formData, draftLoaded, isSubmitted]);
 
   // Copy values completed in the guided help back into the form (known fields only).
   useEffect(() => {
@@ -102,6 +166,13 @@ export function ComplexFinancialForm({
     setTimeout(() => {
       setIsSubmitting(false);
       setIsSubmitted(true);
+      setReference(newReference());
+      try {
+        window.sessionStorage.removeItem(DRAFT_KEY);
+      } catch {
+        // ignore
+      }
+      onDraftSaved?.(null);
     }, 600);
   };
 
@@ -156,15 +227,22 @@ export function ComplexFinancialForm({
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="text-sm font-bold text-rose-950">
-                    High Cognitive Friction Detected on Field: <code>{stuckField || 'annual_income'}</code>
+                    Looks like <span className="underline decoration-rose-300 underline-offset-2">{fieldLabel(stuckField || 'annual_income')}</span> is slowing you down
                   </h3>
-                  <Badge variant="danger" size="sm">
-                    Score: {cognitiveScore}/100
-                  </Badge>
+                  {isDebug && (
+                    <Badge variant="danger" size="sm">
+                      Score: {cognitiveScore}/100
+                    </Badge>
+                  )}
                 </div>
                 <p className="text-xs text-rose-800 mt-1 leading-relaxed">
-                  Hesitation or rapid click patterns detected on this section. Preserved field input:{' '}
-                  <strong>${savedValue || formData.annual_income || '0'}</strong>.
+                  We noticed some hesitation here, so a short guide opens below. Nothing you typed is lost
+                  {savedValue && stuckField !== 'tax_id' ? (
+                    <>
+                      {' '}(current entry: <strong>{savedValue}</strong>)
+                    </>
+                  ) : null}
+                  .
                 </p>
               </div>
             </div>
@@ -176,7 +254,7 @@ export function ComplexFinancialForm({
               className="text-xs border-rose-300 bg-white hover:bg-rose-50 text-rose-800"
               leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
             >
-              Reset Status
+              Dismiss
             </Button>
           </div>
         </div>
@@ -185,32 +263,57 @@ export function ComplexFinancialForm({
       {healedUi}
 
       {isSubmitted ? (
-        <Card className="border-emerald-200 bg-emerald-50/50 p-8 text-center space-y-4">
+        <Card className="border-emerald-200 bg-white p-8 text-center space-y-5" data-testid="submit-confirmation">
           <div className="w-14 h-14 mx-auto rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600">
             <CheckCircle2 className="w-8 h-8" />
           </div>
           <div className="space-y-1">
-            <h3 className="text-lg font-bold text-slate-900">Application Submitted</h3>
+            <h3 className="text-lg font-bold text-slate-900">Application submitted</h3>
             <p className="text-xs text-slate-600 max-w-md mx-auto">
-              Your commercial credit application has been logged for underwriting review.
+              Your commercial credit application has been logged for underwriting. Keep this reference for your records.
             </p>
+            <p className="pt-2 font-mono text-sm font-bold tracking-wider text-indigo-700">{reference}</p>
           </div>
+          <dl className="mx-auto grid max-w-xl grid-cols-1 gap-x-6 rounded-xl border border-slate-200 bg-slate-50/60 p-4 text-left text-xs sm:grid-cols-2">
+            {[
+              ['Business', formData.business_legal_name],
+              ['Jurisdiction', formData.jurisdiction],
+              ['Annual income', money(formData.annual_income)],
+              ['Tax ID', maskTaxId(formData.tax_id)],
+              ['Monthly debt', money(formData.monthly_debt)],
+              ['Collateral', money(formData.collateral_valuation)],
+            ].map(([label, value]) => (
+              <div key={label} className="flex justify-between gap-3 border-b border-slate-200/70 py-2">
+                <dt className="text-slate-500">{label}</dt>
+                <dd className="truncate font-semibold text-slate-800">{value || '—'}</dd>
+              </div>
+            ))}
+          </dl>
           <Button
             variant="outline"
             size="sm"
             onClick={() => {
               setIsSubmitted(false);
+              setFormData({
+                business_legal_name: '',
+                jurisdiction: '',
+                annual_income: '',
+                tax_id: '',
+                monthly_debt: '',
+                collateral_valuation: '',
+                covenant_compliance: false,
+              });
               onReset();
             }}
             leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
           >
-            Start New Application
+            Start a new application
           </Button>
         </Card>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-6">
           {/* Section 1: Entity Profile */}
-          <Card>
+          <Card id="section-entity" className="scroll-mt-28">
             <CardHeader>
               <div className="flex items-center gap-2">
                 <Building2 className="w-4 h-4 text-blue-600" />
@@ -264,13 +367,16 @@ export function ComplexFinancialForm({
           </Card>
 
           {/* Section 2: Underwriting Financials */}
-          <Card className={isTriggered && stuckField in formData ? 'ring-2 ring-rose-400 border-rose-300' : ''}>
+          <Card
+            id="section-financials"
+            className={`scroll-mt-28 ${isTriggered && FINANCIAL_FIELDS.includes(stuckField) ? 'ring-2 ring-rose-400 border-rose-300' : ''}`}
+          >
             <CardHeader className="bg-slate-50/70">
               <div className="flex items-center justify-between w-full">
                 <div className="flex items-center gap-2">
                   <DollarSign className="w-4 h-4 text-emerald-600" />
                   <h3 className="text-sm font-bold text-slate-900">
-                    2. Underwriting & Income Assessment
+                    Underwriting & Income Assessment
                   </h3>
                 </div>
                 <div className="flex items-center gap-2">
@@ -410,7 +516,7 @@ export function ComplexFinancialForm({
           </Card>
 
           {/* Section 3: Legal Disclosures */}
-          <Card>
+          <Card id="section-attestation" className="scroll-mt-28">
             <CardHeader>
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-indigo-600" />
@@ -454,6 +560,7 @@ export function ComplexFinancialForm({
                 size="md"
                 rightIcon={<ArrowRight className="w-4 h-4" />}
                 className="shadow-md"
+                isLoading={isSubmitting}
               >
                 Submit Application
               </Button>

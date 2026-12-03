@@ -49,8 +49,16 @@ describe('DynamicRenderer', () => {
   test('shows the static fallback for ui.fallback', () => {
     const ui: UiMessage = { type: 'ui.fallback', sessionId: 's1', targetFieldId: 'tax_id', reason: 'cooldown' };
     render(<DynamicRenderer ui={ui} />);
-    expect(screen.getByTestId('heal-fallback')).toHaveTextContent('tax_id');
+    expect(screen.getByTestId('heal-fallback')).toHaveTextContent('Federal Tax ID / EIN');
     expect(screen.getByTestId('heal-fallback')).toHaveTextContent('cooldown');
+  });
+
+  test('shows a loading panel while help is being prepared', () => {
+    const onDismiss = jest.fn();
+    render(<DynamicRenderer ui={null} pendingFieldId="annual_income" onDismiss={onDismiss} />);
+    expect(screen.getByTestId('heal-pending')).toHaveTextContent('Gross Annual Operating Income');
+    fireEvent.click(screen.getByRole('button', { name: 'Close guided help' }));
+    expect(onDismiss).toHaveBeenCalled();
   });
 
   test('falls back when the compiled code does not load', () => {

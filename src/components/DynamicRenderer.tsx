@@ -13,9 +13,11 @@
  * with the server's `initialValues` filling only empty fields.
  */
 
-import React, { ReactNode, useMemo, useState } from 'react';
+import React, { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { Sparkles, X } from 'lucide-react';
 import { approvedScope } from '@/components/generated/approvedComponents';
 import type { FieldValues, UiMessage } from '@/lib/healUi';
+import { fieldLabel } from '@/lib/formFields';
 // Shared with the AI layer, so the browser and the server agree on the runtime parameters.
 import { loadGeneratedComponent, startingValues, applyChange } from '../../ai/runtime/loadComponent';
 
@@ -29,6 +31,8 @@ export interface DynamicRendererProps {
   onDismiss?: () => void;
   /** Show a placeholder instead of the generated code (UI development without the backend). */
   mock?: boolean;
+  /** The backend is still preparing help for this field: show a loading panel. */
+  pendingFieldId?: string | null;
 }
 
 class ErrorBoundary extends React.Component<{ fallback: ReactNode; children?: ReactNode }, { hasError: boolean }> {
@@ -49,10 +53,10 @@ function FallbackPanel({ fieldId, reason, onDismiss }: { fieldId: string; reason
     <div role="status" data-testid="heal-fallback" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
       <p className="font-semibold">Need a hand with this field?</p>
       <p className="mt-1">
-        Take your time with <code>{fieldId}</code>. The hint under the field explains what to enter, and everything you
-        have typed so far is saved.
+        Take your time with <strong>{fieldLabel(fieldId)}</strong>. The hint under the field explains what to enter, and
+        everything you have typed so far is saved.
       </p>
-      <p className="mt-1 text-xs text-amber-700">Guided help unavailable ({reason}).</p>
+      <p className="mt-1 text-xs text-amber-700">Guided help isn&apos;t available right now ({reason}).</p>
       {onDismiss && (
         <button type="button" onClick={onDismiss} className="mt-3 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold">
           Close
@@ -101,7 +105,61 @@ function GeneratedWizard({
   );
 }
 
-export function DynamicRenderer({ ui, currentValues, onSubmit, onDismiss, mock = false }: DynamicRendererProps) {
+/** Shown while POST /api/heal-ui is generating the wizard. */
+function PendingPanel({ fieldId }: { fieldId: string }) {
+  return (
+    <div role="status" aria-live="polite" data-testid="heal-pending" className="space-y-3">
+      <p className="text-sm text-slate-600">
+        Preparing a short guide for <strong>{fieldLabel(fieldId)}</strong>…
+      </p>
+      <div className="space-y-2" aria-hidden="true">
+        <div className="h-3 w-2/3 animate-pulse rounded bg-indigo-100" />
+        <div className="h-3 w-1/2 animate-pulse rounded bg-indigo-100/80" />
+        <div className="h-9 w-full animate-pulse rounded-lg bg-slate-100" />
+      </div>
+    </div>
+  );
+}
+
+function AssistShell({ fieldId, onDismiss, children }: { fieldId: string; onDismiss?: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // Bring the panel into view when it opens; the stuck field may be further down the page.
+  useEffect(() => {
+    ref.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+  }, []);
+  return (
+    <div
+      ref={ref}
+      data-testid="dynamic-renderer"
+      className="overflow-hidden rounded-[20px] border border-indigo-200 bg-white shadow-[0_16px_40px_rgba(64,56,168,.12)]"
+    >
+      <div className="flex items-center justify-between gap-3 border-b border-indigo-100 bg-gradient-to-r from-indigo-50 via-white to-white px-5 py-3">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white">
+            <Sparkles className="h-3.5 w-3.5" />
+          </span>
+          <div>
+            <p className="text-xs font-bold text-slate-900">AuraGen Assist</p>
+            <p className="text-[11px] text-slate-500">Guided help for {fieldLabel(fieldId)}</p>
+          </div>
+        </div>
+        {onDismiss && (
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label="Close guided help"
+            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+      <div className="p-5">{children}</div>
+    </div>
+  );
+}
+
+export function DynamicRenderer({ ui, currentValues, onSubmit, onDismiss, mock = false, pendingFieldId }: DynamicRendererProps) {
   if (mock) {
     return (
       <div className="rounded border bg-gray-100 p-4">
@@ -110,10 +168,17 @@ export function DynamicRenderer({ ui, currentValues, onSubmit, onDismiss, mock =
       </div>
     );
   }
-  if (!ui) return null;
+  if (!ui) {
+    if (!pendingFieldId) return null;
+    return (
+      <AssistShell fieldId={pendingFieldId} onDismiss={onDismiss}>
+        <PendingPanel fieldId={pendingFieldId} />
+      </AssistShell>
+    );
+  }
 
   return (
-    <div data-testid="dynamic-renderer" className="rounded-xl border border-blue-200 bg-white p-5 shadow-sm">
+    <AssistShell fieldId={ui.targetFieldId} onDismiss={onDismiss}>
       {ui.type === 'ui.generated' ? (
         // Keyed by componentId so a new wizard starts with fresh state.
         <GeneratedWizard
@@ -127,12 +192,7 @@ export function DynamicRenderer({ ui, currentValues, onSubmit, onDismiss, mock =
       ) : (
         <FallbackPanel fieldId={ui.targetFieldId} reason={ui.reason} onDismiss={onDismiss} />
       )}
-      {ui.type === 'ui.generated' && onDismiss && (
-        <button type="button" onClick={onDismiss} className="mt-3 text-xs font-semibold text-slate-500 hover:text-slate-800">
-          Close guided help
-        </button>
-      )}
-    </div>
+    </AssistShell>
   );
 }
 

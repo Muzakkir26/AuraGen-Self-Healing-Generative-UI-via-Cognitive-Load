@@ -4,7 +4,7 @@ import './globals.css';
 export const metadata: Metadata = {
   title: 'AuraGen - Self-Healing Generative UI via Cognitive Load',
   description:
-    'Member 2 Frontend & UI Implementation: Dynamic cognitive telemetry, safe structured component rendering, and fluid morphing transitions.',
+    'An adaptive application form that detects when a user is struggling and opens AI-generated, step-by-step help for that field.',
 };
 
 export default function RootLayout({

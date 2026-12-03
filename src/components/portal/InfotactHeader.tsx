@@ -1,16 +1,24 @@
 'use client';
 
 import React from 'react';
-import { ShieldCheck, Wifi, WifiOff } from 'lucide-react';
+import Link from 'next/link';
+import { BarChart3, FileText, ShieldCheck, Wifi, WifiOff } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { ConnectionStatus } from '@/hooks/useCognitiveTelemetry';
 
 interface InfotactHeaderProps {
   isDebug?: boolean;
   connectionStatus?: ConnectionStatus;
+  /** Highlights the current page in the navigation. */
+  active?: 'application' | 'insights';
 }
 
-export function InfotactHeader({ isDebug = false, connectionStatus = 'connected' }: InfotactHeaderProps) {
+const NAV = [
+  { key: 'application' as const, href: '/', label: 'Application', icon: FileText },
+  { key: 'insights' as const, href: '/insights', label: 'Insights', icon: BarChart3 },
+];
+
+export function InfotactHeader({ isDebug = false, connectionStatus = 'connected', active = 'application' }: InfotactHeaderProps) {
   const getConnectionBadge = (conn: ConnectionStatus) => {
     switch (conn) {
       case 'connected':
@@ -43,7 +51,7 @@ export function InfotactHeader({ isDebug = false, connectionStatus = 'connected'
                 Smart Portal
               </span>
             </div>
-            <p className="text-xs text-slate-500 flex items-center gap-1.5">
+            <p className="hidden sm:flex text-xs text-slate-500 items-center gap-1.5">
               <span>Adaptive experience</span>
               <span className="text-slate-300">•</span>
               <span className="text-indigo-600 font-semibold">Cognitive-aware workflow</span>
@@ -51,9 +59,27 @@ export function InfotactHeader({ isDebug = false, connectionStatus = 'connected'
           </div>
         </div>
 
+        {/* Center: page navigation */}
+        <nav aria-label="Main" className="flex items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-50/80 p-1">
+          {NAV.map(({ key, href, label, icon: Icon }) => (
+            <Link
+              key={key}
+              href={href}
+              aria-current={active === key ? 'page' : undefined}
+              aria-label={label}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                active === key ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-900'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{label}</span>
+            </Link>
+          ))}
+        </nav>
+
         {/* Right: Security & (Debug-only) Status Badges */}
         <div className="flex items-center gap-3">
-          <div className="hidden md:flex items-center gap-2 text-xs text-slate-600 bg-white/80 px-3.5 py-2 rounded-xl border border-slate-200/80 shadow-sm">
+          <div className="hidden lg:flex items-center gap-2 text-xs text-slate-600 bg-white/80 px-3.5 py-2 rounded-xl border border-slate-200/80 shadow-sm">
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
             <span>256-bit Encrypted Underwriting</span>
           </div>
