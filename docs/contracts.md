@@ -1,10 +1,11 @@
-# AuraGen Interface Contracts — v1.1
+# AuraGen Interface Contracts — v1.2
 
 These are the shared message formats between the frontend, backend, AI layer and tests. **Do not change a contract without updating every part that depends on it.** Every change bumps the version at the top of this file.
 
 All timestamps are milliseconds since epoch. All IDs are strings.
 
 **Changelog**
+- v1.2 (2026-12-04): §4 `meta` adds `streamed` (the reply was read token by token) and `ttftMs` (time from the request to the first token of the first attempt; `null` when not streamed or served from the cache). Streaming is opt-in (`LLM_STREAMING=true`). The component is still validated and compiled only once the whole reply has arrived, so §5 and §9 are unchanged.
 - v1.1 (2026-11-27): one trigger rule everywhere: `triggerAI` is `score >= 70` in the frontend (`src/lib/scoring.ts`) as well as the backend. The frontend used to also trigger on 3+ rage clicks or a 5 s pause alone, which `/api/heal-ui` then declined. The page sends `/api/heal-ui` the exact payload that was scored, and shows the help panel if a reply has no `ui`. No shapes changed.
 - v1.0 (2026-11-27): the frontend is wired end to end. When `/api/telemetry` returns `triggerAI`, the page sends the same live payload to §9 `/api/heal-ui` (URL from `NEXT_PUBLIC_HEAL_UI_URL`, default `http://localhost:3001/api/heal-ui`) and mounts `ui` with `src/components/DynamicRenderer.tsx`. The renderer loads `compiled` through `ai/runtime/loadComponent.js` with the §7 components from `src/components/generated/approvedComponents.tsx`. It shows a static help panel on `ui.fallback` or on a load or render error. §9 example score corrected to 85 (both scoring formulas now agree). No shapes changed.
 - v0.9 (2026-11-25): the prompt describes a checkbox as "ticked" or "not ticked" instead of "filled" or "empty", so an unticked box (`false` / `"false"`) is no longer reported as filled. Prompt version `p-0.3` (cached results from `p-0.2` are not reused). No shapes changed.
@@ -115,9 +116,11 @@ Starting weights: rage clicks 0.35, hesitation 0.25, errors 0.25, velocity varia
   "source": "export default function PanWizard({ values, onChange, onSubmit }) { ... }",
   "compiled": "/* Babel output, CommonJS-free function body */",
   "validation": { "passed": true, "violations": [] },
-  "meta": { "model": "TBD", "latencyMs": 1430, "cacheHit": false, "promptVersion": "p-0.1" }
+  "meta": { "model": "TBD", "latencyMs": 1430, "cacheHit": false, "promptVersion": "p-0.1", "streamed": true, "ttftMs": 310 }
 }
 ```
+
+`streamed` and `ttftMs` are set when streaming is on: `ttftMs` is how long the user waits before the model starts answering, `latencyMs` is the time to a validated component. A stream that stalls is cut off at `LLM_TIMEOUT_MS` and returns `status: "error"` with the `ttftMs` it reached.
 
 `status` is one of `ok`, `rejected` (the validator failed; `violations` lists the reasons) or `error` (timeout or LLM failure).
 

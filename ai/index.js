@@ -13,7 +13,8 @@ const { wizardFor } = require("./agent/templates");
 function createAgentFromEnv(env = process.env) {
   const { provider, model, modelName } = createChatModel(env);
   const cache = new GenerationCache({ ttlMs: Number(env.GENERATION_CACHE_TTL_MS || 10 * 60 * 1000) });
-  return createCodeGenAgent({ model, modelName, provider, cache, timeoutMs: Number(env.LLM_TIMEOUT_MS || 15000) });
+  const streaming = /^(1|true|yes|on)$/i.test(env.LLM_STREAMING || "");
+  return createCodeGenAgent({ model, modelName, provider, cache, streaming, timeoutMs: Number(env.LLM_TIMEOUT_MS || 15000) });
 }
 
 module.exports = {

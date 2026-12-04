@@ -18,7 +18,8 @@ Everything between "the backend decided to generate a UI" and "the browser recei
 | Trigger `POST /api/heal-ui` (score ≥ 70 → generate) | `../server/routes/healUiRoute.js` | Done |
 | Generation audit (pass rate, latency, violations) | `audit/runAudit.js` | Done |
 | Renderer runtime: `compiled` → component, keep typed values | `runtime/loadComponent.js` | Done |
-| Token streaming to the frontend | | Planned (W4) |
+| Token streaming from the model (time to first token, validate once complete) | `agent/codeGenAgent.js`, `agent/llm.js` | Done |
+| Pushing streamed progress to the browser | | Planned |
 
 ## Run
 
@@ -38,6 +39,19 @@ ws.send(JSON.stringify(toUiMessage(request, result))); // §5 ui.generated / ui.
 ```
 
 Or over HTTP: `POST /api/generate` (contracts §8), already mounted in `server/index.js`.
+
+### Streaming
+
+```js
+const agent = createAgentFromEnv({ ...process.env, LLM_STREAMING: "true" });
+const result = await agent.generate(request, { onToken: (t) => progress(t.length) });
+result.meta.ttftMs;  // time to the first token; latencyMs is time to a validated component
+```
+
+Passing `onToken` turns streaming on for that one call. Tokens are for progress only: the code is
+validated and compiled once the reply is complete, exactly as without streaming. The mock model streams
+too (`MOCK_LLM_LATENCY_MS` = wait before the first chunk, `MOCK_LLM_CHUNK_DELAY_MS` = gap between chunks).
+`npm run audit -- --stream` adds time-to-first-token to the audit report.
 
 ## Audit
 

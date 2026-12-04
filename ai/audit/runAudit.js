@@ -10,8 +10,9 @@
  *   node audit/runAudit.js                 # provider from env, 3 runs per scenario
  *   node audit/runAudit.js --runs 10
  *   LLM_PROVIDER=openai OPENAI_API_KEY=... node audit/runAudit.js --runs 5
+ *   node audit/runAudit.js --stream        # stream replies and report time to first token
  *
- * Writes reports/audit-<provider>-<date>.json and .md.
+ * Writes reports/audit-<provider>-<date>.json and .md (audit-<provider>-stream-<date> with --stream).
  */
 
 const fs = require("node:fs");
@@ -32,9 +33,11 @@ function percentile(values, p) {
   return sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)];
 }
 
-async function runAudit({ runs = 3, env = process.env } = {}) {
+const mean = (values) => (values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : 0);
+
+async function runAudit({ runs = 3, streaming = false, env = process.env } = {}) {
   const { provider, model, modelName } = createChatModel(env);
-  const agent = createCodeGenAgent({ model, modelName, provider, cache: null, timeoutMs: Number(env.LLM_TIMEOUT_MS || 30000) });
+  const agent = createCodeGenAgent({ model, modelName, provider, cache: null, streaming, timeoutMs: Number(env.LLM_TIMEOUT_MS || 30000) });
 
   const rows = [];
   for (const s of scenarios()) {
@@ -46,6 +49,7 @@ async function runAudit({ runs = 3, env = process.env } = {}) {
         status: r.status,
         attempts: r.meta.attempts,
         latencyMs: r.meta.latencyMs,
+        ttftMs: r.meta.ttftMs,
         violations: r.validation ? r.validation.violations.map((v) => v.rule) : [],
         error: r.meta.error || null,
       });
@@ -56,6 +60,7 @@ async function runAudit({ runs = 3, env = process.env } = {}) {
   const ok = rows.filter((r) => r.status === "ok");
   const firstTry = ok.filter((r) => r.attempts === 1);
   const latencies = rows.filter((r) => r.status !== "error").map((r) => r.latencyMs);
+  const ttfts = rows.filter((r) => typeof r.ttftMs === "number").map((r) => r.ttftMs);
   const violationCounts = {};
   rows.forEach((r) => r.violations.forEach((v) => { violationCounts[v] = (violationCounts[v] || 0) + 1; }));
 
@@ -73,13 +78,15 @@ async function runAudit({ runs = 3, env = process.env } = {}) {
     model: modelName,
     isMock: provider === "mock",
     runsPerScenario: runs,
+    streaming,
     totals: {
       generations: total,
       passFirstTryPct: pct(firstTry.length, total),
       passAfterRepairPct: pct(ok.length, total),
       rejected: rows.filter((r) => r.status === "rejected").length,
       errors: rows.filter((r) => r.status === "error").length,
-      latencyMs: { mean: latencies.length ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length) : 0, p95: percentile(latencies, 95), max: Math.max(0, ...latencies) },
+      latencyMs: { mean: mean(latencies), p95: percentile(latencies, 95), max: Math.max(0, ...latencies) },
+      ttftMs: streaming ? { mean: mean(ttfts), p95: percentile(ttfts, 95), max: Math.max(0, ...ttfts) } : null,
     },
     violationCounts,
     byScenario,
@@ -105,6 +112,7 @@ function toMarkdown(report) {
     `| Rejected (falls back to static wizard) | ${t.rejected} |`,
     `| Errors (timeout / LLM failure) | ${t.errors} |`,
     `| Latency mean / p95 / max | ${t.latencyMs.mean} / ${t.latencyMs.p95} / ${t.latencyMs.max} ms |`,
+    ...(t.ttftMs ? [`| Time to first token mean / p95 / max | ${t.ttftMs.mean} / ${t.ttftMs.p95} / ${t.ttftMs.max} ms |`] : []),
     "",
     "## By scenario", "", "| Scenario | Runs | First try | After repair |", "|---|---|---|---|",
     ...Object.entries(report.byScenario).map(([name, b]) => `| ${name} | ${b.runs} | ${b.firstTry} | ${b.ok} |`),
@@ -121,14 +129,15 @@ function toMarkdown(report) {
 
 async function main() {
   const runs = Number(arg("runs", 3));
-  const report = await runAudit({ runs });
+  const streaming = process.argv.includes("--stream") || /^(1|true|yes|on)$/i.test(process.env.LLM_STREAMING || "");
+  const report = await runAudit({ runs, streaming });
   const outDir = path.join(__dirname, "..", "reports");
   fs.mkdirSync(outDir, { recursive: true });
-  const base = path.join(outDir, `audit-${report.provider}-${report.generatedAt.slice(0, 10)}`);
+  const base = path.join(outDir, `audit-${report.provider}${streaming ? "-stream" : ""}-${report.generatedAt.slice(0, 10)}`);
   fs.writeFileSync(`${base}.json`, JSON.stringify(report, null, 2));
   fs.writeFileSync(`${base}.md`, toMarkdown(report));
   const t = report.totals;
-  console.log(`[audit] ${report.provider}/${report.model}: ${t.generations} generations, first try ${t.passFirstTryPct}%, after repair ${t.passAfterRepairPct}%, p95 ${t.latencyMs.p95} ms`);
+  console.log(`[audit] ${report.provider}/${report.model}: ${t.generations} generations, first try ${t.passFirstTryPct}%, after repair ${t.passAfterRepairPct}%, p95 ${t.latencyMs.p95} ms${t.ttftMs ? `, ttft p95 ${t.ttftMs.p95} ms` : ""}`);
   console.log(`[audit] wrote ${path.relative(process.cwd(), base)}.{json,md}`);
 }
 

@@ -12,6 +12,8 @@
  */
 
 const { SimpleChatModel } = require("@langchain/core/language_models/chat_models");
+const { AIMessageChunk } = require("@langchain/core/messages");
+const { ChatGenerationChunk } = require("@langchain/core/outputs");
 const { wizardFor } = require("./templates");
 
 const REPAIR_MARKER = "rejected by the safety validator";
@@ -46,6 +48,8 @@ class MockWizardChatModel extends SimpleChatModel {
     super(fields);
     this.modelName = "mock-wizard-v1";
     this.latencyMs = fields.latencyMs || 0;
+    this.chunkSize = fields.chunkSize || 24;
+    this.chunkDelayMs = fields.chunkDelayMs || 0;
   }
 
   _llmType() { return "auragen-mock"; }
@@ -59,6 +63,19 @@ class MockWizardChatModel extends SimpleChatModel {
     const intro = humans.length > 1 && humans[humans.length - 1].includes(REPAIR_MARKER) ? "Here is the corrected component." : "Here is the wizard.";
     return `${intro}\n\n\`\`\`jsx\n${wizardFor(field)}\`\`\``;
   }
+
+  // Streams the same reply in small chunks, like a real provider, so the streaming path can be
+  // tested and demoed without a key. latencyMs is the wait before the first chunk.
+  async *_streamResponseChunks(messages, options, runManager) {
+    const text = await this._call(messages, options);
+    for (let i = 0; i < text.length; i += this.chunkSize) {
+      if (options && options.signal && options.signal.aborted) throw new Error("AbortError: stream aborted");
+      if (i > 0 && this.chunkDelayMs) await new Promise((r) => setTimeout(r, this.chunkDelayMs));
+      const piece = text.slice(i, i + this.chunkSize);
+      yield new ChatGenerationChunk({ text: piece, message: new AIMessageChunk({ content: piece }) });
+      if (runManager) await runManager.handleLLMNewToken(piece);
+    }
+  }
 }
 
 function resolveProvider(env = process.env) {
@@ -71,7 +88,8 @@ function createChatModel(env = process.env) {
   const temperature = env.LLM_TEMPERATURE !== undefined ? Number(env.LLM_TEMPERATURE) : 0.2;
 
   if (provider === "mock") {
-    return { provider, model: new MockWizardChatModel({ latencyMs: Number(env.MOCK_LLM_LATENCY_MS || 0) }), modelName: "mock-wizard-v1" };
+    const model = new MockWizardChatModel({ latencyMs: Number(env.MOCK_LLM_LATENCY_MS || 0), chunkDelayMs: Number(env.MOCK_LLM_CHUNK_DELAY_MS || 0) });
+    return { provider, model, modelName: "mock-wizard-v1" };
   }
   if (provider === "openai") {
     if (!env.OPENAI_API_KEY) throw new Error("LLM_PROVIDER=openai but OPENAI_API_KEY is empty. Set the key or use LLM_PROVIDER=mock.");
