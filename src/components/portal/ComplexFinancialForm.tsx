@@ -27,6 +27,10 @@ interface ComplexFinancialFormProps {
   cognitiveScore: number;
   onReset: () => void;
   isDebug?: boolean;
+  /** Guided help generated for the stuck field, shown under the friction banner. */
+  healedUi?: React.ReactNode;
+  /** Values the user completed in the guided help; merged into the form when they change. */
+  appliedValues?: Record<string, string | boolean | number> | null;
 }
 
 interface FinanceTaxFormData {
@@ -240,6 +244,30 @@ export function ComplexFinancialForm({
   const [isSubmitted, setIsSubmitted] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string>('');
+
+  // Merge values completed in the guided help back into the Finance & Tax form.
+  useEffect(() => {
+    if (!appliedValues) return;
+    setFormData((prev) => {
+      const next = { ...prev };
+      for (const [key, value] of Object.entries(appliedValues)) {
+        if (!(key in next)) continue;
+        if (key === 'covenant_compliance') {
+          next.covenant_compliance = value === true || value === 'true';
+        } else {
+          (next as Record<string, string | boolean>)[key] = String(value ?? '');
+        }
+      }
+      return next;
+    });
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      for (const key of Object.keys(appliedValues)) {
+        delete next[key];
+      }
+      return next;
+    });
+  }, [appliedValues]);
 
   const handleFieldUpdate = (field: Exclude<keyof FinanceTaxFormData, 'covenant_compliance'>, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
@@ -499,10 +527,10 @@ export function ComplexFinancialForm({
                     onBlur={onFieldBlur}
                     required
                     className={`block w-full min-h-[46px] rounded-[11px] border text-sm transition-all py-2.5 px-3 bg-[#fbfcff] text-slate-900 focus:outline-none ${fieldErrors.accounting_method
-                        ? 'border-red-400 focus:border-red-500 focus:ring-2 focus:ring-red-200'
-                        : isFieldStuck('accounting_method')
-                          ? 'border-amber-400 ring-2 ring-amber-200 bg-amber-50/30'
-                          : 'border-[#dce2ed] hover:border-slate-400 focus:bg-white focus:border-[#8278f0] focus:ring-4 focus:ring-[rgba(111,99,232,.12)]'
+                      ? 'border-red-400 focus:border-red-500 focus:ring-2 focus:ring-red-200'
+                      : isFieldStuck('accounting_method')
+                        ? 'border-amber-400 ring-2 ring-amber-200 bg-amber-50/30'
+                        : 'border-[#dce2ed] hover:border-slate-400 focus:bg-white focus:border-[#8278f0] focus:ring-4 focus:ring-[rgba(111,99,232,.12)]'
                       }`}
                   >
                     <option value="">Select IRC §446 / §451 election...</option>
@@ -529,10 +557,10 @@ export function ComplexFinancialForm({
               <div className="pt-2 space-y-2">
                 <label
                   className={`flex items-start gap-3 p-3.5 rounded-xl border transition-colors cursor-pointer ${isFieldStuck('covenant_compliance')
-                      ? 'border-rose-400 bg-rose-50/40 ring-2 ring-rose-200'
-                      : fieldErrors.covenant_compliance
-                        ? 'border-red-400 bg-red-50/40'
-                        : 'border-slate-200 bg-slate-50/50 hover:bg-slate-50'
+                    ? 'border-rose-400 bg-rose-50/40 ring-2 ring-rose-200'
+                    : fieldErrors.covenant_compliance
+                      ? 'border-red-400 bg-red-50/40'
+                      : 'border-slate-200 bg-slate-50/50 hover:bg-slate-50'
                     }`}
                   onFocus={() =>
                     onFieldFocus('covenant_compliance', formData.covenant_compliance ? 'true' : 'false')
