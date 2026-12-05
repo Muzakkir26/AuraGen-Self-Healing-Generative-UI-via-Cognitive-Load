@@ -29,3 +29,4 @@ server/testAPI.js
 server/demoScore.js
 server/demoSecurity.js
 server/demoLiveAPI.js
+server/demoSocket.js

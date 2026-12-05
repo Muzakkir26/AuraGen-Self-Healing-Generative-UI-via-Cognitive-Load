@@ -1,10 +1,10 @@
-var dotenv = require("dotenv");
+const dotenv = require("dotenv");
 dotenv.config();
 
-var express = require("express");
-var app = express();
+const express = require("express");
+const app = express();
 
-var PORT = process.env.PORT || 3001;
+const PORT = process.env.PORT || 3001;
 
 // Parse incoming JSON requests
 app.use(express.json());
@@ -14,7 +14,7 @@ var cors = require("./middleware/cors");
 app.use(cors);
 
 // Request logger middleware
-var requestLogger = require("./middleware/logger");
+const requestLogger = require("./middleware/logger");
 app.use(requestLogger);
 
 // Health check
@@ -23,7 +23,7 @@ app.get("/health", function (req, res) {
 });
 
 // Telemetry route
-var telemetryRoute = require("./routes/healRoute");
+const telemetryRoute = require("./routes/healRoute");
 app.use("/api", telemetryRoute);
 
 // AI generation route (Member-01): stuck field -> validated, compiled component
@@ -35,10 +35,13 @@ var healUiRoute = require("./routes/healUiRoute");
 app.use("/api", healUiRoute);
 
 // Global error handler - must be after all routes
-var errorHandler = require("./middleware/errorHandler");
+const errorHandler = require("./middleware/errorHandler");
 app.use(errorHandler);
 
-// Start server
+// Start HTTP API server and WebSocket telemetry server
+const { startWebSocketServer } = require("./socket/socketServer");
+
 app.listen(PORT, function () {
   console.log("AuraGen Backend running on port:", PORT);
+  startWebSocketServer();
 });
