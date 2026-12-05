@@ -653,6 +653,9 @@ video {
 .max-h-56 {
   max-height: 14rem;
 }
+.min-h-\[46px\] {
+  min-height: 46px;
+}
 .min-h-screen {
   min-height: 100vh;
 }
@@ -803,6 +806,9 @@ video {
 .gap-4 {
   gap: 1rem;
 }
+.gap-5 {
+  gap: 1.25rem;
+}
 .gap-x-3 {
   -moz-column-gap: 0.75rem;
        column-gap: 0.75rem;
@@ -863,6 +869,9 @@ video {
 .rounded-2xl {
   border-radius: 1rem;
 }
+.rounded-\[11px\] {
+  border-radius: 11px;
+}
 .rounded-\[24px\] {
   border-radius: 24px;
 }
@@ -886,6 +895,10 @@ video {
 }
 .border-t {
   border-top-width: 1px;
+}
+.border-\[\#dce2ed\] {
+  --tw-border-opacity: 1;
+  border-color: rgb(220 226 237 / var(--tw-border-opacity));
 }
 .border-amber-200 {
   --tw-border-opacity: 1;
@@ -915,6 +928,10 @@ video {
 .border-purple-200 {
   --tw-border-opacity: 1;
   border-color: rgb(233 213 255 / var(--tw-border-opacity));
+}
+.border-red-200 {
+  --tw-border-opacity: 1;
+  border-color: rgb(254 202 202 / var(--tw-border-opacity));
 }
 .border-red-400 {
   --tw-border-opacity: 1;
@@ -982,6 +999,10 @@ video {
 }
 .border-white\/50 {
   border-color: rgb(255 255 255 / 0.5);
+}
+.bg-\[\#fbfcff\] {
+  --tw-bg-opacity: 1;
+  background-color: rgb(251 252 255 / var(--tw-bg-opacity));
 }
 .bg-amber-50 {
   --tw-bg-opacity: 1;
@@ -1061,6 +1082,13 @@ video {
 .bg-purple-500 {
   --tw-bg-opacity: 1;
   background-color: rgb(168 85 247 / var(--tw-bg-opacity));
+}
+.bg-red-50 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(254 242 242 / var(--tw-bg-opacity));
+}
+.bg-red-50\/40 {
+  background-color: rgb(254 242 242 / 0.4);
 }
 .bg-red-500 {
   --tw-bg-opacity: 1;
@@ -1494,6 +1522,10 @@ video {
   --tw-text-opacity: 1;
   color: rgb(220 38 38 / var(--tw-text-opacity));
 }
+.text-red-700 {
+  --tw-text-opacity: 1;
+  color: rgb(185 28 28 / var(--tw-text-opacity));
+}
 .text-rose-200 {
   --tw-text-opacity: 1;
   color: rgb(254 205 211 / var(--tw-text-opacity));
@@ -1776,6 +1808,10 @@ main form label { letter-spacing: .055em; }
   --tw-text-opacity: 1;
   color: rgb(255 255 255 / var(--tw-text-opacity));
 }
+.focus\:border-\[\#8278f0\]:focus {
+  --tw-border-opacity: 1;
+  border-color: rgb(130 120 240 / var(--tw-border-opacity));
+}
 .focus\:border-blue-500:focus {
   --tw-border-opacity: 1;
   border-color: rgb(59 130 246 / var(--tw-border-opacity));
@@ -1783,6 +1819,10 @@ main form label { letter-spacing: .055em; }
 .focus\:border-red-500:focus {
   --tw-border-opacity: 1;
   border-color: rgb(239 68 68 / var(--tw-border-opacity));
+}
+.focus\:bg-white:focus {
+  --tw-bg-opacity: 1;
+  background-color: rgb(255 255 255 / var(--tw-bg-opacity));
 }
 .focus\:outline-none:focus {
   outline: 2px solid transparent;
@@ -1792,6 +1832,14 @@ main form label { letter-spacing: .055em; }
   --tw-ring-offset-shadow: var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);
   --tw-ring-shadow: var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);
   box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000);
+}
+.focus\:ring-4:focus {
+  --tw-ring-offset-shadow: var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);
+  --tw-ring-shadow: var(--tw-ring-inset) 0 0 0 calc(4px + var(--tw-ring-offset-width)) var(--tw-ring-color);
+  box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000);
+}
+.focus\:ring-\[rgba\(111\2c 99\2c 232\2c \.12\)\]:focus {
+  --tw-ring-color: rgba(111,99,232,.12);
 }
 .focus\:ring-blue-100:focus {
   --tw-ring-opacity: 1;

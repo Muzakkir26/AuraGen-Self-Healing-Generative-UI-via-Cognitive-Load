@@ -6,9 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardBody, CardFooter } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import {
-  Building2,
-  DollarSign,
-  FileText,
+  Landmark,
   AlertCircle,
   CheckCircle2,
   Lock,
@@ -16,6 +14,7 @@ import {
   Info,
   RefreshCw,
   Flame,
+  Calculator,
 } from 'lucide-react';
 
 interface ComplexFinancialFormProps {
@@ -30,6 +29,199 @@ interface ComplexFinancialFormProps {
   isDebug?: boolean;
 }
 
+interface FinanceTaxFormData {
+  tax_id: string;
+  fiscal_period: string;
+  naics_code: string;
+  accounting_method: string;
+  annual_income: string;
+  deductible_expenses: string;
+  interest_disallowance: string;
+  effective_tax_rate: string;
+  net_tax_liability: string;
+  ptin_code: string;
+  covenant_compliance: boolean;
+}
+
+type TextFieldKey = Exclude<keyof FinanceTaxFormData, 'covenant_compliance' | 'accounting_method'>;
+
+interface FieldConfig {
+  key: TextFieldKey;
+  label: string;
+  placeholder: string;
+  tooltip: string;
+  helperText: string;
+  leftAddon?: React.ReactNode;
+  rightAddon?: React.ReactNode;
+  inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
+}
+
+const INITIAL_FORM_DATA: FinanceTaxFormData = {
+  tax_id: '',
+  fiscal_period: '',
+  naics_code: '',
+  accounting_method: '',
+  annual_income: '',
+  deductible_expenses: '',
+  interest_disallowance: '',
+  effective_tax_rate: '',
+  net_tax_liability: '',
+  ptin_code: '',
+  covenant_compliance: false,
+};
+
+const FINANCE_TAX_FIELDS: FieldConfig[] = [
+  {
+    key: 'tax_id',
+    label: 'Federal EIN / Taxpayer ID (IRC §6109)',
+    placeholder: 'XX-XXXXXXX',
+    tooltip: 'Nine-digit IRS Employer Identification Number assigned under Treas. Reg. §301.6109-1.',
+    helperText: 'Required format: 2 digits, hyphen, 7 digits (e.g. 47-1829304)',
+  },
+  {
+    key: 'fiscal_period',
+    label: 'Statutory Tax Quarter & Assessment Period',
+    placeholder: 'YYYY-Q1',
+    tooltip: 'Calendar or fiscal assessment quarter under Form 1120 / Schedule FT-889 reporting.',
+    helperText: 'Format: YYYY-Q1 through YYYY-Q4 (e.g. 2026-Q4)',
+  },
+  {
+    key: 'naics_code',
+    label: 'Principal Business Activity Code (NAICS)',
+    placeholder: 'e.g. 541511',
+    tooltip: 'Exact 6-digit North American Industry Classification System code for Schedule K apportionment.',
+    helperText: 'Exact 6-digit numeric sector code',
+    inputMode: 'numeric',
+  },
+  {
+    key: 'annual_income',
+    label: 'Gross Annual Taxable Revenue (IRC §61)',
+    placeholder: 'e.g. 50000',
+    tooltip: 'Consolidated gross receipts less returns and allowances prior to §162 or §163(j) adjustments.',
+    helperText: 'Must be a positive dollar amount (> 0)',
+    leftAddon: <span className="text-sm font-bold text-slate-500">$</span>,
+    inputMode: 'decimal',
+  },
+  {
+    key: 'deductible_expenses',
+    label: 'Allowable §162 & MACRS Depreciation Deductions',
+    placeholder: 'e.g. 12500',
+    tooltip: 'Ordinary and necessary business expenses plus Section 179 / MACRS accelerated depreciation.',
+    helperText: 'Cannot exceed Gross Annual Taxable Revenue',
+    leftAddon: <span className="text-sm font-bold text-slate-500">$</span>,
+    inputMode: 'decimal',
+  },
+  {
+    key: 'interest_disallowance',
+    label: '§163(j) Disallowed Business Interest Add-Back',
+    placeholder: 'e.g. 2500',
+    tooltip: 'Interest expense exceeding 30% of Adjusted Taxable Income (ATI) carried forward under §163(j).',
+    helperText: 'Enter 0 if exempt under §448(c) small business gross receipts test',
+    leftAddon: <span className="text-sm font-bold text-slate-500">$</span>,
+    inputMode: 'decimal',
+  },
+  {
+    key: 'effective_tax_rate',
+    label: 'Blended Statutory & Apportioned Tax Rate',
+    placeholder: 'e.g. 21.50',
+    tooltip: 'Combined federal corporate rate plus weighted state nexus apportionment factor.',
+    helperText: 'Percentage between 0.01% and 60.00% (up to 2 decimal places)',
+    rightAddon: <span className="text-sm font-bold text-slate-500">%</span>,
+    inputMode: 'decimal',
+  },
+  {
+    key: 'net_tax_liability',
+    label: 'Reconciled Net Tax Liability Payable',
+    placeholder: 'Compute from formula below',
+    tooltip: 'Must reconcile to (Gross Revenue - Deductions + §163(j) Add-Back) × (Blended Rate / 100) within $1.00.',
+    helperText: 'Formula: (Revenue − Deductions + §163(j) Add-Back) × Blended Rate %',
+    leftAddon: <span className="text-sm font-bold text-slate-500">$</span>,
+    inputMode: 'decimal',
+  },
+  {
+    key: 'ptin_code',
+    label: 'Preparer Tax Identification Number (PTIN)',
+    placeholder: 'PXXXXXXXX',
+    tooltip: 'IRS-issued Preparer Tax Identification Number required under Notice 2011-6 for paid/corporate filers.',
+    helperText: 'Format: Uppercase P followed by exactly 8 digits (e.g. P01928374)',
+  },
+];
+
+const ACCOUNTING_METHODS = [
+  'Accrual (IRC §451(b) AFS Conformity)',
+  'Hybrid Cash-Accrual (§448(c) Gross Receipts Test)',
+  'Mark-to-Market (§475(f) Securities Election)',
+];
+
+function parseFiniteNumber(raw: string): number | null {
+  if (!raw.trim()) return null;
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : null;
+}
+
+function validateFinanceTaxForm(data: FinanceTaxFormData): Record<string, string> {
+  const errors: Record<string, string> = {};
+
+  if (!/^\d{2}-\d{7}$/.test(data.tax_id.trim())) {
+    errors.tax_id = 'Enter a valid 9-digit EIN in XX-XXXXXXX format.';
+  }
+
+  if (!/^\d{4}-Q[1-4]$/.test(data.fiscal_period.trim())) {
+    errors.fiscal_period = 'Specify quarter strictly as YYYY-Q1, YYYY-Q2, YYYY-Q3, or YYYY-Q4.';
+  }
+
+  if (!/^\d{6}$/.test(data.naics_code.trim())) {
+    errors.naics_code = 'Enter an exact 6-digit numeric NAICS classification code.';
+  }
+
+  if (!data.accounting_method) {
+    errors.accounting_method = 'Select a statutory IRC accounting method.';
+  }
+
+  const income = parseFiniteNumber(data.annual_income);
+  if (income === null || income <= 0) {
+    errors.annual_income = 'Gross annual taxable revenue must be greater than $0.';
+  }
+
+  const deductions = parseFiniteNumber(data.deductible_expenses);
+  if (deductions === null || deductions < 0) {
+    errors.deductible_expenses = 'Deductions must be $0 or greater.';
+  } else if (income !== null && deductions > income) {
+    errors.deductible_expenses = 'Deductions cannot exceed gross annual taxable revenue.';
+  }
+
+  const addBack = parseFiniteNumber(data.interest_disallowance);
+  if (addBack === null || addBack < 0) {
+    errors.interest_disallowance = '§163(j) interest add-back must be $0 or greater.';
+  }
+
+  const rate = parseFiniteNumber(data.effective_tax_rate);
+  if (rate === null || rate <= 0 || rate > 60 || !/^\d+(\.\d{1,2})?$/.test(data.effective_tax_rate.trim())) {
+    errors.effective_tax_rate = 'Enter a valid tax rate from 0.01% to 60.00% (max 2 decimals).';
+  }
+
+  const liability = parseFiniteNumber(data.net_tax_liability);
+  if (liability === null || liability < 0) {
+    errors.net_tax_liability = 'Enter the reconciled net tax liability ($0 or greater).';
+  } else if (income !== null && deductions !== null && addBack !== null && rate !== null) {
+    const taxableBase = Math.max(0, income - deductions + addBack);
+    const expectedLiability = (taxableBase * rate) / 100;
+    if (Math.abs(liability - expectedLiability) > 1) {
+      errors.net_tax_liability = `Reconciliation mismatch: expected $${expectedLiability.toFixed(2)} based on your inputs.`;
+    }
+  }
+
+  if (!/^P\d{8}$/.test(data.ptin_code.trim())) {
+    errors.ptin_code = 'PTIN must start with uppercase "P" followed by 8 digits.';
+  }
+
+  if (!data.covenant_compliance) {
+    errors.covenant_compliance = 'Statutory penalty-of-perjury attestation is mandatory before filing.';
+  }
+
+  return errors;
+}
+
 export function ComplexFinancialForm({
   onFieldFocus,
   onFieldChange,
@@ -41,42 +233,49 @@ export function ComplexFinancialForm({
   onReset,
   isDebug = false,
 }: ComplexFinancialFormProps) {
-  // Empty initial values with placeholders as requested (no hardcoded prefilled values)
-  const [formData, setFormData] = useState({
-    business_legal_name: '',
-    jurisdiction: '',
-    annual_income: '',
-    tax_id: '',
-    monthly_debt: '',
-    collateral_valuation: '',
-    covenant_compliance: false, // Unchecked by default
-  });
-
+  const [formData, setFormData] = useState<FinanceTaxFormData>(INITIAL_FORM_DATA);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSubmitted, setIsSubmitted] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string>('');
-  const [taxIdError, setTaxIdError] = useState<string>('');
 
-  const handleInputChange = (field: keyof typeof formData, value: string) => {
+  const handleFieldUpdate = (field: Exclude<keyof FinanceTaxFormData, 'covenant_compliance'>, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+    setSubmitError('');
     onFieldChange(field, value);
   };
 
   const handleCheckboxChange = (checked: boolean) => {
     setFormData((prev) => ({ ...prev, covenant_compliance: checked }));
+    setFieldErrors((prev) => {
+      if (!prev.covenant_compliance) return prev;
+      const next = { ...prev };
+      delete next.covenant_compliance;
+      return next;
+    });
+    setSubmitError('');
     onFieldChange('covenant_compliance', checked ? 'true' : 'false');
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.covenant_compliance) {
-      setSubmitError('Please certify the compliance covenant checkbox before submitting.');
+    const errors = validateFinanceTaxForm(formData);
+    setFieldErrors(errors);
+
+    const errorCount = Object.keys(errors).length;
+    if (errorCount > 0) {
+      setSubmitError(
+        `Unable to file return: ${errorCount} statutory validation ${errorCount === 1 ? 'error' : 'errors'} require reconciliation.`
+      );
       return;
     }
-    if (taxIdError) {
-      setSubmitError('Please correct the EIN field before submitting.');
-      return;
-    }
+
     setSubmitError('');
     setIsSubmitting(true);
     setTimeout(() => {
@@ -85,7 +284,22 @@ export function ComplexFinancialForm({
     }, 600);
   };
 
+  const handleResetForm = () => {
+    setFormData(INITIAL_FORM_DATA);
+    setFieldErrors({});
+    setSubmitError('');
+    setIsSubmitted(false);
+    onReset();
+  };
+
   const isFieldStuck = (name: string) => isTriggered && stuckField === name;
+
+  const activeStuckValue =
+    savedValue ||
+    (stuckField && stuckField in formData
+      ? String(formData[stuckField as keyof FinanceTaxFormData])
+      : '') ||
+    '—';
 
   return (
     <div className="space-y-6">
@@ -95,29 +309,29 @@ export function ComplexFinancialForm({
           <div className="max-w-2xl space-y-4">
             <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[.16em] text-violet-100">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 shadow-[0_0_10px_rgba(110,231,183,.8)]" />
-              Adaptive commercial finance portal
+              Corporate Finance & Statutory Tax Filing Portal
             </span>
             <div className="space-y-2">
               <h2 className="text-2xl md:text-[32px] leading-tight font-bold tracking-tight">
-                Financing, made <span className="text-cyan-200">simpler.</span>
+                Finance & Tax <span className="text-cyan-200">Reconciliation.</span>
               </h2>
               <p className="max-w-xl text-sm md:text-[15px] leading-7 text-indigo-100/90">
-                Share your business details in a guided application designed to respond to your pace and keep your progress in view.
+                Complete the unified Schedule FT-889 corporate finance and statutory tax assessment below. All figures must reconcile strictly under IRC §61, §162, and §163(j).
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <span className="rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-[11px] font-semibold text-white/90">Form CF-889</span>
-              <span className="rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-[11px] font-semibold text-white/90">3 guided sections</span>
-              <span className="rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-[11px] font-semibold text-white/90">Secure workflow</span>
+              <span className="rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-[11px] font-semibold text-white/90">Form FT-889</span>
+              <span className="rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-[11px] font-semibold text-white/90">Single Unified Filing</span>
+              <span className="rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-[11px] font-semibold text-white/90">Strict Tax Reconciliation</span>
             </div>
           </div>
           <div className="aura-hero-stat hidden sm:block">
             <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-300/15 text-cyan-200">
-              <Lock className="h-5 w-5" />
+              <Calculator className="h-5 w-5" />
             </div>
-            <p className="text-[10px] font-bold uppercase tracking-[.15em] text-indigo-200">Your information</p>
-            <p className="mt-1 text-sm font-semibold text-white">Protected at every step</p>
-            <p className="mt-1 text-[11px] leading-5 text-indigo-100/75">Complete each section at your own pace.</p>
+            <p className="text-[10px] font-bold uppercase tracking-[.15em] text-indigo-200">Statutory Filing</p>
+            <p className="mt-1 text-sm font-semibold text-white">Cross-field verification</p>
+            <p className="mt-1 text-[11px] leading-5 text-indigo-100/75">Exact EIN, NAICS, PTIN, and liability math enforced.</p>
           </div>
         </div>
       </section>
@@ -144,7 +358,7 @@ export function ComplexFinancialForm({
                 </div>
                 <p className="text-xs text-rose-800 mt-1 leading-relaxed">
                   Hesitation or rapid click patterns detected on this section. Preserved field input:{' '}
-                  <strong>${savedValue || formData.annual_income || '0'}</strong>.
+                  <strong>{activeStuckValue}</strong>.
                 </p>
               </div>
             </div>
@@ -168,97 +382,38 @@ export function ComplexFinancialForm({
             <CheckCircle2 className="w-8 h-8" />
           </div>
           <div className="space-y-1">
-            <h3 className="text-lg font-bold text-slate-900">Application Submitted</h3>
+            <h3 className="text-lg font-bold text-slate-900">Finance & Tax Return Filed</h3>
             <p className="text-xs text-slate-600 max-w-md mx-auto">
-              Your commercial credit application has been logged for underwriting review.
+              Schedule FT-889 for EIN <strong>{formData.tax_id}</strong> ({formData.fiscal_period}) has been reconciled and logged for statutory audit.
             </p>
           </div>
           <Button
             variant="outline"
             size="sm"
-            onClick={() => {
-              setIsSubmitted(false);
-              onReset();
-            }}
+            onClick={handleResetForm}
             leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
           >
-            Start New Application
+            File Another Return
           </Button>
         </Card>
       ) : (
-        <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Section 1: Entity Profile */}
-          <Card>
-            <CardHeader>
-              <div className="flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-blue-600" />
-                <h3 className="text-sm font-bold text-slate-900">Commercial Entity Profile</h3>
-              </div>
-              <span className="aura-step-label">Step 01 / 03</span>
-            </CardHeader>
-            <CardBody className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="relative">
-                <Input
-                  id="business_legal_name"
-                  name="business_legal_name"
-                  label="Legal Business Name"
-                  value={formData.business_legal_name}
-                  onChange={(e) => handleInputChange('business_legal_name', e.target.value)}
-                  onFocus={() => onFieldFocus('business_legal_name', formData.business_legal_name)}
-                  onBlur={onFieldBlur}
-                  placeholder="Apex Horizon Technologies LLC"
-                  isStuck={isFieldStuck('business_legal_name')}
-                  required
-                />
-                {isFieldStuck('business_legal_name') && (
-                  <div className="absolute right-3 top-8 flex items-center gap-1 text-rose-600 text-xs font-semibold">
-                    <AlertCircle className="w-4 h-4" />
-                    <span>Friction Target</span>
-                  </div>
-                )}
-              </div>
-
-              <div className="relative">
-                <Input
-                  id="jurisdiction"
-                  name="jurisdiction"
-                  label="Incorporation Jurisdiction"
-                  value={formData.jurisdiction}
-                  onChange={(e) => handleInputChange('jurisdiction', e.target.value)}
-                  onFocus={() => onFieldFocus('jurisdiction', formData.jurisdiction)}
-                  onBlur={onFieldBlur}
-                  placeholder="Delaware, USA"
-                  isStuck={isFieldStuck('jurisdiction')}
-                  required
-                />
-                {isFieldStuck('jurisdiction') && (
-                  <div className="absolute right-3 top-8 flex items-center gap-1 text-rose-600 text-xs font-semibold">
-                    <AlertCircle className="w-4 h-4" />
-                    <span>Friction Target</span>
-                  </div>
-                )}
-              </div>
-            </CardBody>
-          </Card>
-
-          {/* Section 2: Underwriting Financials */}
+        <form onSubmit={handleSubmit} noValidate>
           <Card className={isTriggered && stuckField in formData ? 'ring-2 ring-rose-400 border-rose-300' : ''}>
             <CardHeader className="bg-slate-50/70">
-              <div className="flex items-center justify-between w-full">
+              <div className="flex items-center justify-between w-full gap-3">
                 <div className="flex items-center gap-2">
-                  <DollarSign className="w-4 h-4 text-emerald-600" />
+                  <Landmark className="w-4 h-4 text-indigo-600" />
                   <h3 className="text-sm font-bold text-slate-900">
-                    2. Underwriting & Income Assessment
+                    Finance & Tax Form
                   </h3>
                 </div>
-                <div className="flex items-center gap-2">
-                  {isDebug && (
+                {isDebug && (
+                  <div className="flex items-center gap-2">
                     <Badge variant={isTriggered ? 'danger' : 'info'} size="sm" dot>
                       {isTriggered ? 'Friction Detected' : 'Actively Monitored'}
                     </Badge>
-                  )}
-                  <span className="aura-step-label">Step 02 / 03</span>
-                </div>
+                  </div>
+                )}
               </div>
             </CardHeader>
 
@@ -274,173 +429,165 @@ export function ComplexFinancialForm({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Monitored Field: annual_income */}
-                <div className="relative">
-                  <Input
-                    id="annual_income"
-                    name="annual_income"
-                    label="Gross Annual Operating Income ($)"
-                    tooltip="Consolidated gross pre-tax income from all qualifying operations"
-                    value={formData.annual_income}
-                    onChange={(e) => handleInputChange('annual_income', e.target.value)}
-                    onFocus={() => onFieldFocus('annual_income', formData.annual_income)}
+              {submitError && (
+                <div
+                  role="alert"
+                  className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2.5"
+                >
+                  <AlertCircle className="w-4 h-4 text-red-600 flex-shrink-0 mt-0.5" />
+                  <span>{submitError}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                {FINANCE_TAX_FIELDS.map((field) => {
+                  const stuck = isFieldStuck(field.key);
+                  return (
+                    <div key={field.key} className="relative">
+                      <Input
+                        id={field.key}
+                        name={field.key}
+                        label={field.label}
+                        tooltip={field.tooltip}
+                        value={formData[field.key]}
+                        onChange={(e) => handleFieldUpdate(field.key, e.target.value)}
+                        onFocus={() => onFieldFocus(field.key, formData[field.key])}
+                        onBlur={onFieldBlur}
+                        placeholder={field.placeholder}
+                        leftAddon={field.leftAddon}
+                        rightAddon={field.rightAddon}
+                        inputMode={field.inputMode}
+                        error={fieldErrors[field.key]}
+                        helperText={
+                          stuck
+                            ? 'Cognitive friction spike detected on this field'
+                            : field.helperText
+                        }
+                        isStuck={stuck}
+                        required
+                      />
+                      {stuck && (
+                        <div className="absolute right-3 top-8 flex items-center gap-1 text-rose-600 text-xs font-semibold">
+                          <AlertCircle className="w-4 h-4" />
+                          <span>Friction Target</span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                {/* Statutory Accounting Basis Select */}
+                <div className="relative w-full space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label
+                      htmlFor="accounting_method"
+                      className="block text-xs font-semibold uppercase tracking-wider text-slate-700"
+                    >
+                      Statutory Tax Accounting Basis
+                    </label>
+                  </div>
+                  <select
+                    id="accounting_method"
+                    name="accounting_method"
+                    value={formData.accounting_method}
+                    onChange={(e) => handleFieldUpdate('accounting_method', e.target.value)}
+                    onFocus={() => onFieldFocus('accounting_method', formData.accounting_method)}
                     onBlur={onFieldBlur}
-                    placeholder="e.g. 50000"
-                    leftAddon={<span className="text-sm font-bold text-slate-500">$</span>}
-                    helperText={
-                      isFieldStuck('annual_income')
-                        ? 'Cognitive friction spike detected on this field'
-                        : undefined
-                    }
-                    isStuck={isFieldStuck('annual_income')}
                     required
-                  />
-                  {isFieldStuck('annual_income') && (
-                    <div className="absolute right-3 top-8 flex items-center gap-1 text-rose-600 text-xs font-semibold">
-                      <AlertCircle className="w-4 h-4" />
-                      <span>Friction Target</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Tax ID */}
-                <div className="relative">
-                  <Input
-                    id="tax_id"
-                    name="tax_id"
-                    label="Federal Tax ID / EIN"
-                    value={formData.tax_id}
-                    onChange={(e) => handleInputChange('tax_id', e.target.value)}
-                    onFocus={() => onFieldFocus('tax_id', formData.tax_id)}
-                    onBlur={onFieldBlur}
-                    placeholder="XX-XXXXXXX"
-                    helperText={
-                      isFieldStuck('tax_id')
-                        ? 'Cognitive friction spike detected on this field'
-                        : 'Standard 9-digit IRS identifier'
-                    }
-                    isStuck={isFieldStuck('tax_id')}
-                  />
-                  {isFieldStuck('tax_id') && (
-                    <div className="absolute right-3 top-8 flex items-center gap-1 text-rose-600 text-xs font-semibold">
-                      <AlertCircle className="w-4 h-4" />
-                      <span>Friction Target</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Monthly Debt */}
-                <div className="relative">
-                  <Input
-                    id="monthly_debt"
-                    name="monthly_debt"
-                    label="Monthly Debt Service ($)"
-                    value={formData.monthly_debt}
-                    onChange={(e) => handleInputChange('monthly_debt', e.target.value)}
-                    onFocus={() => onFieldFocus('monthly_debt', formData.monthly_debt)}
-                    onBlur={onFieldBlur}
-                    placeholder="e.g. 3800"
-                    leftAddon={<span className="text-sm font-bold text-slate-500">$</span>}
-                    helperText={
-                      isFieldStuck('monthly_debt')
-                        ? 'Cognitive friction spike detected on this field'
-                        : undefined
-                    }
-                    isStuck={isFieldStuck('monthly_debt')}
-                  />
-                  {isFieldStuck('monthly_debt') && (
-                    <div className="absolute right-3 top-8 flex items-center gap-1 text-rose-600 text-xs font-semibold">
-                      <AlertCircle className="w-4 h-4" />
-                      <span>Friction Target</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Collateral Valuation */}
-                <div className="relative">
-                  <Input
-                    id="collateral_valuation"
-                    name="collateral_valuation"
-                    label="Appraised Collateral ($)"
-                    value={formData.collateral_valuation}
-                    onChange={(e) => handleInputChange('collateral_valuation', e.target.value)}
-                    onFocus={() => onFieldFocus('collateral_valuation', formData.collateral_valuation)}
-                    onBlur={onFieldBlur}
-                    placeholder="e.g. 185000"
-                    leftAddon={<span className="text-sm font-bold text-slate-500">$</span>}
-                    helperText={
-                      isFieldStuck('collateral_valuation')
-                        ? 'Cognitive friction spike detected on this field'
-                        : undefined
-                    }
-                    isStuck={isFieldStuck('collateral_valuation')}
-                  />
-                  {isFieldStuck('collateral_valuation') && (
-                    <div className="absolute right-3 top-8 flex items-center gap-1 text-rose-600 text-xs font-semibold">
-                      <AlertCircle className="w-4 h-4" />
-                      <span>Friction Target</span>
-                    </div>
+                    className={`block w-full min-h-[46px] rounded-[11px] border text-sm transition-all py-2.5 px-3 bg-[#fbfcff] text-slate-900 focus:outline-none ${
+                      fieldErrors.accounting_method
+                        ? 'border-red-400 focus:border-red-500 focus:ring-2 focus:ring-red-200'
+                        : isFieldStuck('accounting_method')
+                        ? 'border-amber-400 ring-2 ring-amber-200 bg-amber-50/30'
+                        : 'border-[#dce2ed] hover:border-slate-400 focus:bg-white focus:border-[#8278f0] focus:ring-4 focus:ring-[rgba(111,99,232,.12)]'
+                    }`}
+                  >
+                    <option value="">Select IRC §446 / §451 election...</option>
+                    {ACCOUNTING_METHODS.map((method) => (
+                      <option key={method} value={method}>
+                        {method}
+                      </option>
+                    ))}
+                  </select>
+                  {fieldErrors.accounting_method ? (
+                    <p className="flex items-center gap-1 text-xs text-red-600">
+                      <AlertCircle className="w-3.5 h-3.5" />
+                      <span>{fieldErrors.accounting_method}</span>
+                    </p>
+                  ) : (
+                    <p className="text-xs text-slate-500">
+                      Must match prior Form 3115 election unless IRS consent is attached
+                    </p>
                   )}
                 </div>
               </div>
-            </CardBody>
-          </Card>
 
-          {/* Section 3: Legal Disclosures */}
-          <Card>
-            <CardHeader>
-              <div className="flex items-center gap-2">
-                <FileText className="w-4 h-4 text-indigo-600" />
-                <h3 className="text-sm font-bold text-slate-900">Solvency Covenants & Attestation</h3>
-              </div>
-              <span className="aura-step-label">Step 03 / 03</span>
-            </CardHeader>
-            <CardBody className="space-y-4">
-              <label
-                className={`flex items-start gap-3 p-3.5 rounded-xl border transition-colors cursor-pointer ${isFieldStuck('covenant_compliance')
-                    ? 'border-rose-400 bg-rose-50/40 ring-2 ring-rose-200'
-                    : 'border-slate-200 bg-slate-50/50 hover:bg-slate-50'
+              {/* Statutory Attestation inside the same single form */}
+              <div className="pt-2 space-y-2">
+                <label
+                  className={`flex items-start gap-3 p-3.5 rounded-xl border transition-colors cursor-pointer ${
+                    isFieldStuck('covenant_compliance')
+                      ? 'border-rose-400 bg-rose-50/40 ring-2 ring-rose-200'
+                      : fieldErrors.covenant_compliance
+                      ? 'border-red-400 bg-red-50/40'
+                      : 'border-slate-200 bg-slate-50/50 hover:bg-slate-50'
                   }`}
-                onFocus={() => onFieldFocus('covenant_compliance', formData.covenant_compliance ? 'true' : 'false')}
-                onBlur={onFieldBlur}
-              >
-                <input
-                  type="checkbox"
-                  id="covenant_compliance"
-                  name="covenant_compliance"
-                  checked={formData.covenant_compliance}
-                  onChange={(e) => handleCheckboxChange(e.target.checked)}
-                  onFocus={() => onFieldFocus('covenant_compliance', formData.covenant_compliance ? 'true' : 'false')}
+                  onFocus={() =>
+                    onFieldFocus('covenant_compliance', formData.covenant_compliance ? 'true' : 'false')
+                  }
                   onBlur={onFieldBlur}
-                  className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-4 h-4"
-                />
-                <span className="text-xs text-slate-700 leading-relaxed select-none">
-                  I certify under penalty of perjury that the submitted financials, income totals, and
-                  collateral metrics are accurate and reflect bona fide commercial activity.
-                </span>
-              </label>
+                >
+                  <input
+                    type="checkbox"
+                    id="covenant_compliance"
+                    name="covenant_compliance"
+                    checked={formData.covenant_compliance}
+                    onChange={(e) => handleCheckboxChange(e.target.checked)}
+                    onFocus={() =>
+                      onFieldFocus('covenant_compliance', formData.covenant_compliance ? 'true' : 'false')
+                    }
+                    onBlur={onFieldBlur}
+                    className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-4 h-4"
+                  />
+                  <span className="text-xs text-slate-700 leading-relaxed select-none">
+                    Under penalties of perjury (26 U.S.C. §7206), I declare that I have examined this Schedule FT-889 finance and tax filing, including all §162 deductions, §163(j) interest limitations, and apportioned tax liability schedules, and to the best of my knowledge they are true, correct, and mathematically reconciled.
+                  </span>
+                </label>
+                {fieldErrors.covenant_compliance && (
+                  <p className="flex items-center gap-1 text-xs text-red-600">
+                    <AlertCircle className="w-3.5 h-3.5" />
+                    <span>{fieldErrors.covenant_compliance}</span>
+                  </p>
+                )}
+              </div>
             </CardBody>
+
             <CardFooter>
               <div className="flex items-center gap-2 text-xs text-slate-500">
                 <Lock className="w-3.5 h-3.5 text-slate-400" />
-                <span>Audited via Infotact Secure Financial Gateway</span>
+                <span>Audited via Infotact Statutory Tax & Finance Gateway</span>
               </div>
               <Button
                 type="submit"
                 variant="primary"
                 size="md"
+                isLoading={isSubmitting}
                 rightIcon={<ArrowRight className="w-4 h-4" />}
                 className="shadow-md"
               >
-                Submit Application
+                Submit Finance & Tax Filing
               </Button>
             </CardFooter>
           </Card>
         </form>
       )}
+
       <div className="aura-footer flex flex-wrap items-center justify-center gap-x-3 gap-y-1 pt-1 text-[10px] font-medium tracking-wide">
-        <span>© AuraGen</span><span>•</span><span>Adaptive interface experience</span><span>•</span><span>Secure application workflow</span>
+        <span>© AuraGen</span>
+        <span>•</span>
+        <span>Adaptive interface experience</span>
+        <span>•</span>
+        <span>Finance & tax filing workflow</span>
       </div>
     </div>
   );
