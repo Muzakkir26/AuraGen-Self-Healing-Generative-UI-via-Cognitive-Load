@@ -195,16 +195,26 @@ Start the backend in a separate terminal (port 3001). `LLM_PROVIDER=mock` needs 
 npm run server
 ```
 
-Open http://localhost:3000, type in a field (e.g. Gross Annual Operating Income), keep still for about 5 seconds, then click quickly 4 or more times on the same spot. A pause alone gives at most 35 points, so it takes pause plus rage clicks to reach 70. With `?debug=true`, the HUD's **Send Contract Spec** button sends the contract example (score 85) in one click. At 70 or more the page calls `/api/heal-ui` and shows the generated step-by-step help under the alert. Press **Done** and the values from the help are copied back into the form.
+- **Normal Mode** (`http://localhost:3000`): Displays the compact Finance & Tax form with live inline validation, auto-computed Reconciled Net Tax Liability, a friendly **"Need help?"** indicator (with no technical numbers), and animated self-healing help boxes next to any field where cognitive load reaches 70+.
+- **Debug Mode** (`http://localhost:3000?debug=true`): Displays the full **Live Cognitive Load Panel** (`src/components/telemetry/CognitiveLoadPanel.tsx`) with the color-coded 0–100 score gauge (green < 40, amber 40–69, red 70+), mouse speed, field-level pause time, rage clicks, connection status, AI trigger status, scoring rule summary, and an inline SVG chart of the last 60 seconds, alongside the dockable Telemetry HUD and Contract Inspector.
 
-### Run tests
+### Frontend Self-Healing & UI Features (Member-02)
+
+- **Live Cognitive Load Panel (`src/components/telemetry/CognitiveLoadPanel.tsx`)**: Streams live metrics from `useCognitiveTelemetry`, shows an inline SVG 60-second score history chart in debug mode, and falls back to a calm `"Need help?"` indicator in normal mode.
+- **Self-Healing Help Box (`src/lib/fieldHelp.ts` & `src/components/portal/ComplexFinancialForm.tsx`)**: When `isTriggered` is active (`score >= 70`), an animated Framer Motion help box opens next to `stuckField` with a plain-English explanation, example value, and a **Fill example** button. It closes automatically when a valid value is entered or when the score drops below 70.
+- **Live Validation & Auto-Calculation (`src/lib/fieldValidation.ts`)**: Validates EIN (`NN-NNNNNNN`), quarter (`YYYY-Q1`–`Q4`), 6-digit NAICS, revenue > 0, deductions <= revenue, tax rate (`0.01`–`60`, max 2 decimals), PTIN (`P` + 8 digits), accounting basis, and attestation checkbox while typing. Auto-computes Reconciled Net Tax Liability via `(Revenue − Deductions + §163(j) Add-Back) × Rate %` and disables submit until all fields are valid.
+- **Safe Schema-Driven `DynamicRenderer` (`src/components/DynamicRenderer.tsx`)**: Renders only from an allowlisted JSON schema of approved components (`helpBox`, `card`, `stack`, `helpText`, `badge`, `button`, `progressBar`), stripping unknown props and falling back to a safe panel on invalid schemas without using `new Function()` or `eval()`.
+
+### Build and run tests
 
 ```bash
-npm run test:ai       # AI layer: validator, prompt, agent, runtime
-npm run test:server   # backend routes
-npm test              # frontend components and the telemetry hook (jest)
-npm run test:contract
-npm run test:all      # the first three together
+npm run build              # Next.js production build and TypeScript check
+npm test                   # Frontend unit tests (Jest + React Testing Library)
+npm run validate:score-spike  # Simulated score-spike session validation & SVG chart
+npm run test:ai            # AI layer: validator, prompt, agent, runtime
+npm run test:server        # Backend routes
+npm run test:contract      # Telemetry payload contract verification
+npm run test:all           # AI, server, and Jest tests together
 ```
 
 Run the AI audit when required:

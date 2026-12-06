@@ -87,6 +87,7 @@ export function useCognitiveTelemetry(options: UseCognitiveTelemetryOptions = {}
   const activeFieldRef = useRef<string>('');
   const activeInputRef = useRef<string>('');
   const reconnectAttemptRef = useRef<number>(0);
+  const lastSimulationAtRef = useRef<number>(0);
   // Synchronize ref mirrors
   useEffect(() => {
     activeFieldRef.current = activeFieldName;
@@ -116,9 +117,17 @@ export function useCognitiveTelemetry(options: UseCognitiveTelemetryOptions = {}
         hasTriggeredRef.current = true;
         setIsTriggered(true);
         onTriggerAIRef.current?.(data, sentPayload ?? lastPayloadRef.current);
+      } else if (
+        !data.triggerAI &&
+        typeof data.score === 'number' &&
+        data.score < frictionThreshold &&
+        hasTriggeredRef.current
+      ) {
+        hasTriggeredRef.current = false;
+        setIsTriggered(false);
       }
     },
-    []
+    [frictionThreshold]
   );
 
   // 1. WebSocket Lifecycle Management
@@ -347,12 +356,21 @@ export function useCognitiveTelemetry(options: UseCognitiveTelemetryOptions = {}
   // 4. Field-Level Hesitation Timer (Measures ONLY currently focused field)
   useEffect(() => {
     const hesitationInterval = setInterval(() => {
+      if (Date.now() - lastSimulationAtRef.current < 3000) {
+        return;
+      }
+
       if (isFocusedRef.current && lastFieldActionTimeRef.current !== null) {
         const elapsedSeconds = Math.floor((Date.now() - lastFieldActionTimeRef.current) / 1000);
         setPauseTime(elapsedSeconds);
 
         const { score } = computeCognitiveScore(mouseSpeed, elapsedSeconds, rageClicks);
         setCognitiveScore(score);
+
+        if (score < frictionThreshold && hasTriggeredRef.current) {
+          hasTriggeredRef.current = false;
+          setIsTriggered(false);
+        }
 
         if (
           !hasTriggeredRef.current &&
@@ -370,6 +388,11 @@ export function useCognitiveTelemetry(options: UseCognitiveTelemetryOptions = {}
         setPauseTime(0);
         const { score } = computeCognitiveScore(mouseSpeed, 0, rageClicks);
         setCognitiveScore(score);
+
+        if (score < frictionThreshold && hasTriggeredRef.current) {
+          hasTriggeredRef.current = false;
+          setIsTriggered(false);
+        }
       }
     }, 1000);
 
@@ -433,13 +456,36 @@ export function useCognitiveTelemetry(options: UseCognitiveTelemetryOptions = {}
           };
         }
 
+        lastSimulationAtRef.current = Date.now();
         setMouseSpeed(simPayload.mouseSpeed);
         setPauseTime(simPayload.pauseTime);
         setRageClicks(simPayload.rageClicks);
         setActiveFieldName(simPayload.fieldName);
         setActiveUserInput(simPayload.userInput);
 
-        return await sendTelemetry(simPayload, { isSimulation: true });
+        const { score, triggerAI } = computeCognitiveScore(
+          simPayload.mouseSpeed,
+          simPayload.pauseTime,
+          simPayload.rageClicks
+        );
+        setCognitiveScore(score);
+
+        const response = await sendTelemetry(simPayload, { isSimulation: true });
+        if (response === null && wsRef.current?.readyState !== WebSocket.OPEN && triggerAI && !hasTriggeredRef.current) {
+          hasTriggeredRef.current = true;
+          setIsTriggered(true);
+          onTriggerAIRef.current?.(
+            {
+              success: true,
+              score,
+              triggerAI: true,
+              stuckField: simPayload.fieldName,
+              savedValue: simPayload.userInput,
+            },
+            simPayload
+          );
+        }
+        return response;
       } finally {
         setIsSimulating(false);
       }
@@ -448,6 +494,7 @@ export function useCognitiveTelemetry(options: UseCognitiveTelemetryOptions = {}
   );
 
   const resetTelemetry = useCallback(() => {
+    lastSimulationAtRef.current = 0;
     hasTriggeredRef.current = false;
     setIsTriggered(false);
     setRageClicks(0);
@@ -482,4 +529,12 @@ export function useCognitiveTelemetry(options: UseCognitiveTelemetryOptions = {}
     resetTelemetry,
     setIsTriggered,
   };
+}
+
+/**
+ * Convenience hook returning only the live cognitive load score (0-100).
+ */
+export function useCognitiveLoadScore(options: UseCognitiveTelemetryOptions = {}): number {
+  const { cognitiveScore } = useCognitiveTelemetry(options);
+  return cognitiveScore;
 }
