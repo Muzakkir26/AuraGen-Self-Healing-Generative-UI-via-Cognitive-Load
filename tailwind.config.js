@@ -8,7 +8,7 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        infotact: {
+        portal: {
           50: '#f0f7ff',
           100: '#e0effe',
           200: '#bae0fd',

@@ -81,4 +81,36 @@ describe('DynamicRenderer', () => {
     render(<DynamicRenderer ui={probe} />);
     expect(screen.getByText('undefined/undefined')).toBeInTheDocument();
   });
+
+  test('transitions between generated wizard and fallback state while respecting reduced motion', async () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = jest.fn().mockImplementation((query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+      media: query,
+      onchange: null,
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+      dispatchEvent: jest.fn(),
+    }));
+
+    try {
+      const { rerender } = render(<DynamicRenderer ui={generated} />);
+      expect(screen.getByTestId('generated-wizard')).toBeInTheDocument();
+
+      const fallbackUi: UiMessage = {
+        type: 'ui.fallback',
+        sessionId: 's1',
+        targetFieldId: 'annual_income',
+        reason: 'error',
+      };
+      rerender(<DynamicRenderer ui={fallbackUi} />);
+      const fallback = await screen.findByTestId('heal-fallback');
+      expect(fallback).toHaveTextContent('annual_income');
+      expect(fallback).toHaveTextContent('error');
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
 });

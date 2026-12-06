@@ -153,7 +153,7 @@ AuraGen-Self-Healing-Generative-UI-via-Cognitive-Load/
 │   ├── components/
 │   │   ├── portal/
 │   │   │   ├── ComplexFinancialForm.tsx # Clean underwriting form with empty placeholders
-│   │   │   └── InfotactHeader.tsx       # Portal branding & single connection badge
+│   │   │   └── PortalHeader.tsx         # Portal branding & single connection badge
 │   │   ├── telemetry/
 │   │   │   └── TelemetryMonitorHUD.tsx  # Dockable HUD (bottom-right/left, collapsed by default)
 │   │   └── ui/

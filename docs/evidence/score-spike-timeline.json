@@ -1,0 +1,202 @@
+{
+  "summary": {
+    "threshold": 70,
+    "calmMax": 12,
+    "confusedMin": 75,
+    "confusedMax": 90,
+    "recoveryFinal": 0,
+    "contractScore": 85,
+    "triggeredCount": 4,
+    "totalSamples": 17,
+    "generatedAt": "2026-12-05T13:37:09.001Z"
+  },
+  "timeline": [
+    {
+      "tSec": 0,
+      "phase": "calm",
+      "fieldName": "tax_id",
+      "mouseSpeed": 0,
+      "pauseTime": 0,
+      "rageClicks": 0,
+      "note": "Zero-activity baseline",
+      "score": 0,
+      "triggerAI": false
+    },
+    {
+      "tSec": 0.8,
+      "phase": "calm",
+      "fieldName": "tax_id",
+      "mouseSpeed": 35,
+      "pauseTime": 0,
+      "rageClicks": 0,
+      "note": "Normal cursor move & typing",
+      "score": 5,
+      "triggerAI": false
+    },
+    {
+      "tSec": 1.6,
+      "phase": "calm",
+      "fieldName": "tax_id",
+      "mouseSpeed": 42,
+      "pauseTime": 1,
+      "rageClicks": 0,
+      "note": "Brief 1s glance",
+      "score": 12,
+      "triggerAI": false
+    },
+    {
+      "tSec": 2.4,
+      "phase": "calm",
+      "fieldName": "fiscal_period",
+      "mouseSpeed": 28,
+      "pauseTime": 0,
+      "rageClicks": 0,
+      "note": "Steady input",
+      "score": 5,
+      "triggerAI": false
+    },
+    {
+      "tSec": 3.2,
+      "phase": "calm",
+      "fieldName": "naics_code",
+      "mouseSpeed": 48,
+      "pauseTime": 1,
+      "rageClicks": 0,
+      "note": "Calm navigation",
+      "score": 12,
+      "triggerAI": false
+    },
+    {
+      "tSec": 4,
+      "phase": "calm",
+      "fieldName": "annual_income",
+      "mouseSpeed": 18,
+      "pauseTime": 0,
+      "rageClicks": 0,
+      "note": "Focused annual_income",
+      "score": 0,
+      "triggerAI": false
+    },
+    {
+      "tSec": 4.8,
+      "phase": "escalating",
+      "fieldName": "annual_income",
+      "mouseSpeed": 140,
+      "pauseTime": 2,
+      "rageClicks": 2,
+      "note": "Erratic search + early clicks",
+      "score": 44,
+      "triggerAI": false
+    },
+    {
+      "tSec": 5.6,
+      "phase": "escalating",
+      "fieldName": "annual_income",
+      "mouseSpeed": 210,
+      "pauseTime": 3,
+      "rageClicks": 3,
+      "note": "Escalating hesitation + rage clicks",
+      "score": 61,
+      "triggerAI": false
+    },
+    {
+      "tSec": 6.4,
+      "phase": "confused",
+      "fieldName": "annual_income",
+      "mouseSpeed": 120,
+      "pauseTime": 5,
+      "rageClicks": 4,
+      "note": "Contract spec spike (score = 85)",
+      "score": 85,
+      "triggerAI": true
+    },
+    {
+      "tSec": 7.2,
+      "phase": "confused",
+      "fieldName": "annual_income",
+      "mouseSpeed": 360,
+      "pauseTime": 5,
+      "rageClicks": 4,
+      "note": "Peak velocity + sustained friction (score = 90)",
+      "score": 90,
+      "triggerAI": true
+    },
+    {
+      "tSec": 8,
+      "phase": "confused",
+      "fieldName": "annual_income",
+      "mouseSpeed": 280,
+      "pauseTime": 6,
+      "rageClicks": 4,
+      "note": "Sustained friction above threshold",
+      "score": 85,
+      "triggerAI": true
+    },
+    {
+      "tSec": 8.8,
+      "phase": "confused",
+      "fieldName": "annual_income",
+      "mouseSpeed": 110,
+      "pauseTime": 5,
+      "rageClicks": 3,
+      "note": "Trigger active while user still stuck",
+      "score": 75,
+      "triggerAI": true
+    },
+    {
+      "tSec": 9.6,
+      "phase": "recovery",
+      "fieldName": "annual_income",
+      "mouseSpeed": 25,
+      "pauseTime": 0,
+      "rageClicks": 3,
+      "note": "User resumes typing; pauseTime resets",
+      "score": 35,
+      "triggerAI": false
+    },
+    {
+      "tSec": 10.4,
+      "phase": "recovery",
+      "fieldName": "annual_income",
+      "mouseSpeed": 0,
+      "pauseTime": 0,
+      "rageClicks": 3,
+      "note": "Cursor stopped (>250ms); speed = 0",
+      "score": 30,
+      "triggerAI": false
+    },
+    {
+      "tSec": 12,
+      "phase": "recovery",
+      "fieldName": "annual_income",
+      "mouseSpeed": 0,
+      "pauseTime": 0,
+      "rageClicks": 2,
+      "note": "Rage clicks decay (-1 after 2s)",
+      "score": 20,
+      "triggerAI": false
+    },
+    {
+      "tSec": 14,
+      "phase": "recovery",
+      "fieldName": "annual_income",
+      "mouseSpeed": 0,
+      "pauseTime": 0,
+      "rageClicks": 1,
+      "note": "Rage clicks decay (-1 after 2s)",
+      "score": 10,
+      "triggerAI": false
+    },
+    {
+      "tSec": 16,
+      "phase": "recovery",
+      "fieldName": "annual_income",
+      "mouseSpeed": 0,
+      "pauseTime": 0,
+      "rageClicks": 0,
+      "note": "Full decay back to 0 baseline",
+      "score": 0,
+      "triggerAI": false
+    }
+  ]
+}

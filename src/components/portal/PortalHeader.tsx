@@ -5,12 +5,12 @@ import { ShieldCheck, Wifi, WifiOff } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { ConnectionStatus } from '@/hooks/useCognitiveTelemetry';
 
-interface InfotactHeaderProps {
+interface PortalHeaderProps {
   isDebug?: boolean;
   connectionStatus?: ConnectionStatus;
 }
 
-export function InfotactHeader({ isDebug = false, connectionStatus = 'connected' }: InfotactHeaderProps) {
+export function PortalHeader({ isDebug = false, connectionStatus = 'connected' }: PortalHeaderProps) {
   const getConnectionBadge = (conn: ConnectionStatus) => {
     switch (conn) {
       case 'connected':
@@ -29,7 +29,7 @@ export function InfotactHeader({ isDebug = false, connectionStatus = 'connected'
   return (
     <header className="aura-header sticky top-0 z-30">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between">
-        {/* Left: Official Infotact Brand */}
+        {/* Left: Neutral AuraGen Portal Brand */}
         <div className="flex items-center gap-3">
           <div className="aura-brand-mark flex items-center justify-center w-11 h-11 rounded-2xl bg-gradient-to-br from-violet-600 via-indigo-600 to-blue-500 text-white font-black text-lg tracking-tight">
             A<span className="text-cyan-200">.</span>
@@ -37,7 +37,7 @@ export function InfotactHeader({ isDebug = false, connectionStatus = 'connected'
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
-                AuraGen <span className="font-semibold text-slate-400">/</span> <span className="text-slate-600">Infotact</span>
+                AuraGen <span className="font-semibold text-slate-400">/</span> <span className="text-slate-600">Finance Portal</span>
               </h1>
               <span className="hidden sm:inline-block px-2 py-1 rounded-full text-[9px] font-extrabold tracking-wider bg-violet-50 text-violet-700 border border-violet-100 uppercase">
                 Smart Portal
@@ -55,7 +55,7 @@ export function InfotactHeader({ isDebug = false, connectionStatus = 'connected'
         <div className="flex items-center gap-3">
           <div className="hidden md:flex items-center gap-2 text-xs text-slate-600 bg-white/80 px-3.5 py-2 rounded-xl border border-slate-200/80 shadow-sm">
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span>256-bit Encrypted Underwriting</span>
+            <span>256-bit Encrypted Filing</span>
           </div>
 
           {/* Show single consistent connection state ONLY in debug mode */}

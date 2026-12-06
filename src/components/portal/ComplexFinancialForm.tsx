@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardBody, CardFooter } from '@/components/ui/Card';
@@ -27,11 +28,18 @@ interface ComplexFinancialFormProps {
   cognitiveScore: number;
   onReset: () => void;
   isDebug?: boolean;
-  /** Guided help generated for the stuck field, shown under the friction banner. */
+  /** Guided help generated for the stuck field, shown when the swap is active. */
   healedUi?: React.ReactNode;
+  /** Whether the generated wizard / fallback panel is currently replacing the static form. */
+  isHealedActive?: boolean;
   /** Values the user completed in the guided help; merged into the form when they change. */
   appliedValues?: Record<string, string | boolean | number> | null;
 }
+
+const SWAP_TRANSITION = {
+  duration: 0.14,
+  ease: [0.22, 1, 0.36, 1] as const,
+};
 
 interface FinanceTaxFormData {
   tax_id: string;
@@ -237,6 +245,7 @@ export function ComplexFinancialForm({
   onReset,
   isDebug = false,
   healedUi,
+  isHealedActive = false,
   appliedValues,
 }: ComplexFinancialFormProps) {
   const [formData, setFormData] = useState<FinanceTaxFormData>(INITIAL_FORM_DATA);
@@ -366,70 +375,108 @@ export function ComplexFinancialForm({
         </div>
       </section>
 
-      {/* Real-time Friction Alert Banner when Cognitive Friction is Detected */}
-      {isTriggered && (
-        <div
-          role="alert"
-          className="rounded-2xl border border-rose-300 bg-rose-50/90 p-5 shadow-sm space-y-3"
-        >
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <div className="p-2 rounded-xl bg-rose-100 text-rose-600 flex-shrink-0 mt-0.5">
-                <Flame className="w-5 h-5 animate-pulse" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-bold text-rose-950">
-                    High Cognitive Friction Detected on Field: <code>{stuckField || 'annual_income'}</code>
-                  </h3>
-                  <Badge variant="danger" size="sm">
-                    Score: {cognitiveScore}/100
-                  </Badge>
-                </div>
-                <p className="text-xs text-rose-800 mt-1 leading-relaxed">
-                  Hesitation or rapid click patterns detected on this section. Preserved field input:{' '}
-                  <strong>{activeStuckValue}</strong>.
-                </p>
-              </div>
-            </div>
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onReset}
-              className="text-xs border-rose-300 bg-white hover:bg-rose-50 text-rose-800"
-              leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+      <MotionConfig reducedMotion="user">
+        {/* Real-time Friction Alert Banner when Cognitive Friction is Detected */}
+        <AnimatePresence initial={false}>
+          {isTriggered && (
+            <motion.div
+              key="friction-alert"
+              layout
+              initial={{ opacity: 0, y: -8, scale: 0.99 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.99 }}
+              transition={SWAP_TRANSITION}
+              role="alert"
+              className="rounded-2xl border border-rose-300 bg-rose-50/90 p-5 shadow-sm space-y-3"
             >
-              Reset Status
-            </Button>
-          </div>
-        </div>
-      )}
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <div className="p-2 rounded-xl bg-rose-100 text-rose-600 flex-shrink-0 mt-0.5">
+                    <Flame className="w-5 h-5 animate-pulse" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-bold text-rose-950">
+                        High Cognitive Friction Detected on Field: <code>{stuckField || 'annual_income'}</code>
+                      </h3>
+                      <Badge variant="danger" size="sm">
+                        Score: {cognitiveScore}/100
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-rose-800 mt-1 leading-relaxed">
+                      Hesitation or rapid click patterns detected on this section. Preserved field input:{' '}
+                      <strong>{activeStuckValue}</strong>.
+                    </p>
+                  </div>
+                </div>
 
-      {healedUi}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={onReset}
+                  className="text-xs border-rose-300 bg-white hover:bg-rose-50 text-rose-800"
+                  leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                >
+                  Reset Status
+                </Button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-      {isSubmitted ? (
-        <Card className="border-emerald-200 bg-emerald-50/50 p-8 text-center space-y-4">
-          <div className="w-14 h-14 mx-auto rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600">
-            <CheckCircle2 className="w-8 h-8" />
-          </div>
-          <div className="space-y-1">
-            <h3 className="text-lg font-bold text-slate-900">Finance & Tax Return Filed</h3>
-            <p className="text-xs text-slate-600 max-w-md mx-auto">
-              Schedule FT-889 for EIN <strong>{formData.tax_id}</strong> ({formData.fiscal_period}) has been reconciled and logged for statutory audit.
-            </p>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleResetForm}
-            leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
-          >
-            File Another Return
-          </Button>
-        </Card>
-      ) : (
-        <form onSubmit={handleSubmit} noValidate>
+        {!isHealedActive && healedUi}
+
+        <AnimatePresence mode="wait" initial={false}>
+          {isSubmitted ? (
+            <motion.div
+              key="submitted-state"
+              layout
+              initial={{ opacity: 0, y: 10, scale: 0.985 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.985 }}
+              transition={SWAP_TRANSITION}
+            >
+              <Card className="border-emerald-200 bg-emerald-50/50 p-8 text-center space-y-4">
+                <div className="w-14 h-14 mx-auto rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600">
+                  <CheckCircle2 className="w-8 h-8" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-lg font-bold text-slate-900">Finance & Tax Return Filed</h3>
+                  <p className="text-xs text-slate-600 max-w-md mx-auto">
+                    Schedule FT-889 for EIN <strong>{formData.tax_id}</strong> ({formData.fiscal_period}) has been reconciled and logged for statutory audit.
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleResetForm}
+                  leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                >
+                  File Another Return
+                </Button>
+              </Card>
+            </motion.div>
+          ) : isHealedActive && healedUi ? (
+            <motion.div
+              key="healed-wizard-state"
+              layout
+              initial={{ opacity: 0, y: 10, scale: 0.985 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.985 }}
+              transition={SWAP_TRANSITION}
+            >
+              {healedUi}
+            </motion.div>
+          ) : (
+            <motion.div
+              key="static-form-state"
+              layout
+              initial={{ opacity: 0, y: 10, scale: 0.985 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.985 }}
+              transition={SWAP_TRANSITION}
+            >
+              <form onSubmit={handleSubmit} noValidate>
           <Card className={isTriggered && stuckField in formData ? 'ring-2 ring-rose-400 border-rose-300' : ''}>
             <CardHeader className="bg-slate-50/70">
               <div className="flex items-center justify-between w-full gap-3">
@@ -595,7 +642,7 @@ export function ComplexFinancialForm({
             <CardFooter>
               <div className="flex items-center gap-2 text-xs text-slate-500">
                 <Lock className="w-3.5 h-3.5 text-slate-400" />
-                <span>Audited via Infotact Statutory Tax & Finance Gateway</span>
+                <span>Audited via AuraGen Statutory Tax & Finance Gateway</span>
               </div>
               <Button
                 type="submit"
@@ -609,8 +656,11 @@ export function ComplexFinancialForm({
               </Button>
             </CardFooter>
           </Card>
-        </form>
-      )}
+              </form>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </MotionConfig>
 
       <div className="aura-footer flex flex-wrap items-center justify-center gap-x-3 gap-y-1 pt-1 text-[10px] font-medium tracking-wide">
         <span>© AuraGen</span>

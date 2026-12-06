@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { InfotactHeader } from '@/components/portal/InfotactHeader';
+import { PortalHeader } from '@/components/portal/PortalHeader';
 import { ComplexFinancialForm } from '@/components/portal/ComplexFinancialForm';
 import { TelemetryMonitorHUD } from '@/components/telemetry/TelemetryMonitorHUD';
 import { useCognitiveTelemetry } from '@/hooks/useCognitiveTelemetry';
@@ -109,8 +109,8 @@ export default function AuraGenPortalPage() {
 
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col selection:bg-blue-100 selection:text-blue-900">
-      {/* Infotact Header */}
-      <InfotactHeader isDebug={isDebug} connectionStatus={connectionStatus} />
+      {/* Portal Header */}
+      <PortalHeader isDebug={isDebug} connectionStatus={connectionStatus} />
 
       {/* DEBUG-ONLY: Sub-Navigation Tabs */}
       {isDebug && (
@@ -207,6 +207,7 @@ export default function AuraGenPortalPage() {
               resetTelemetry();
             }}
             isDebug={isDebug}
+            isHealedActive={Boolean(healUi)}
             appliedValues={appliedValues}
             healedUi={
               <DynamicRenderer
