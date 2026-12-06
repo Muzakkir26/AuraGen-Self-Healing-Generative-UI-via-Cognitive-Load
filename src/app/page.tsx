@@ -1,14 +1,16 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { PortalHeader } from '@/components/portal/PortalHeader';
 import { ComplexFinancialForm } from '@/components/portal/ComplexFinancialForm';
+import { CognitiveLoadPanel } from '@/components/telemetry/CognitiveLoadPanel';
 import { TelemetryMonitorHUD } from '@/components/telemetry/TelemetryMonitorHUD';
 import { useCognitiveTelemetry } from '@/hooks/useCognitiveTelemetry';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { DynamicRenderer } from '@/components/DynamicRenderer';
-import { requestHealedUi, type FieldValues, type UiMessage } from '@/lib/healUi';
+import { DynamicRenderer, type HelpBoxNode } from '@/components/DynamicRenderer';
+import { getFieldHelp } from '@/lib/fieldHelp';
+import { requestHealedUi } from '@/lib/healUi';
 import {
   Sparkles,
   FileCode,
@@ -24,9 +26,14 @@ export default function AuraGenPortalPage() {
   const [stuckField, setStuckField] = useState<string>('');
   const [savedValue, setSavedValue] = useState<string>('');
   const [notification, setNotification] = useState<string | null>(null);
-  // Healed UI from POST /api/heal-ui and the values the user completed in it.
-  const [healUi, setHealUi] = useState<UiMessage | null>(null);
-  const [appliedValues, setAppliedValues] = useState<FieldValues | null>(null);
+  const [isHealLoading, setIsHealLoading] = useState<boolean>(false);
+  const [fallbackReason, setFallbackReason] = useState<string | undefined>(undefined);
+  const [manualHelpField, setManualHelpField] = useState<string | null>(null);
+  const [appliedExample, setAppliedExample] = useState<{
+    field: string;
+    value: string;
+    seq: number;
+  } | null>(null);
   // Score that caused the trigger (the live score keeps moving and decays afterwards).
   const [triggerScore, setTriggerScore] = useState<number | null>(null);
 
@@ -40,14 +47,12 @@ export default function AuraGenPortalPage() {
     }
   }, []);
 
-  // Initialize Week 1 continuous telemetry tracker hook
   const {
     mouseSpeed,
     pauseTime,
     rageClicks,
     activeFieldName,
     activeUserInput,
-    fieldValues,
     cognitiveScore,
     isSimulating,
     isTriggered,
@@ -67,30 +72,66 @@ export default function AuraGenPortalPage() {
     frictionThreshold: 70,
     onTriggerAI: (response, payload) => {
       setTriggerScore(response.score);
-      // Ask the backend for a generated wizard for the stuck field, using the live telemetry.
+      setFallbackReason(undefined);
+      setManualHelpField(null);
+      const target = response.stuckField || payload?.fieldName || 'annual_income';
+      setStuckField(target);
+      setSavedValue(response.savedValue || '');
+
       if (payload) {
+        setIsHealLoading(true);
         requestHealedUi(payload)
           .then((reply) => {
-            // The alert is already showing, so always give the user something: the wizard or the help panel.
-            setHealUi(
-              reply.ui ?? { type: 'ui.fallback', sessionId: 'local', targetFieldId: payload.fieldName, reason: 'no-guided-help' }
-            );
+            if (reply.ui?.type === 'ui.fallback') {
+              setFallbackReason(reply.ui.reason);
+            } else {
+              setFallbackReason(undefined);
+            }
           })
-          .catch((err) => {
-            console.warn('heal-ui unavailable, showing the static help', err);
-            setHealUi({ type: 'ui.fallback', sessionId: 'local', targetFieldId: payload.fieldName, reason: 'backend-unreachable' });
+          .catch(() => {
+            // Backend /api/heal-ui unreachable: keep safe JSON schema help active without crashing.
+            setFallbackReason(undefined);
+          })
+          .finally(() => {
+            setIsHealLoading(false);
           });
       }
-      setStuckField(response.stuckField ?? '');
-      setSavedValue(response.savedValue || '');
+
       if (isDebug) {
         setNotification(
-          `Friction Detected: Score ${response.score}/100. Field '${response.stuckField}' flagged with value '${response.savedValue}'.`
+          `Friction Detected: Score ${response.score}/100. Field '${target}' flagged.`
         );
         setTimeout(() => setNotification(null), 5000);
       }
     },
   });
+
+  // Clear triggerScore & fallback when telemetry drops back below threshold.
+  useEffect(() => {
+    if (!isTriggered) {
+      setTriggerScore(null);
+      setFallbackReason(undefined);
+      setIsHealLoading(false);
+    }
+  }, [isTriggered]);
+
+  const effectiveScore = isTriggered && triggerScore !== null ? Math.max(triggerScore, cognitiveScore) : cognitiveScore;
+  const activeHelpField = isTriggered
+    ? stuckField || activeFieldName || 'annual_income'
+    : manualHelpField;
+
+  const healSchema: HelpBoxNode | null = useMemo(() => {
+    if (!activeHelpField || fallbackReason) return null;
+    const entry = getFieldHelp(activeHelpField);
+    return {
+      type: 'helpBox',
+      field: entry.field,
+      title: entry.title,
+      text: entry.explanation,
+      example: entry.example,
+      actionLabel: 'Fill example',
+    };
+  }, [activeHelpField, fallbackReason]);
 
   const getConnectionBadge = () => {
     switch (connectionStatus) {
@@ -115,11 +156,12 @@ export default function AuraGenPortalPage() {
       {/* DEBUG-ONLY: Sub-Navigation Tabs */}
       {isDebug && (
         <div className="bg-white border-b border-slate-200">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-1.5">
+          <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
+                type="button"
                 onClick={() => setActiveTab('portal')}
-                className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 ${
                   activeTab === 'portal'
                     ? 'bg-blue-50 text-blue-700 border border-blue-200 shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
@@ -130,8 +172,9 @@ export default function AuraGenPortalPage() {
               </button>
 
               <button
+                type="button"
                 onClick={() => setActiveTab('contract')}
-                className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 ${
                   activeTab === 'contract'
                     ? 'bg-blue-50 text-blue-700 border border-blue-200 shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
@@ -143,12 +186,11 @@ export default function AuraGenPortalPage() {
             </div>
 
             <div className="flex items-center gap-2">
-              {/* Single consistent connection badge */}
               <Badge variant={connBadge.variant} size="sm" dot>
                 {connBadge.label}
               </Badge>
 
-              {isDebug && isTriggered && (
+              {isTriggered && (
                 <Badge variant="danger" size="sm" dot>
                   Friction Triggered
                 </Badge>
@@ -158,14 +200,14 @@ export default function AuraGenPortalPage() {
         </div>
       )}
 
-      {/* DEBUG-ONLY: Yellow Connection Fallback Banner */}
+      {/* DEBUG-ONLY: Friendly Connection Status Banner */}
       {isDebug && connectionError && (
-        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2 text-xs">
-          <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-3 sm:px-4 py-2 text-xs">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0" />
               <span>
-                <strong>Connection Fallback:</strong> {connectionError}
+                <strong>Connection Status:</strong> {connectionError}
               </span>
             </div>
             <span className="text-[11px] text-amber-700 font-mono">Status: {connectionStatus}</span>
@@ -175,15 +217,17 @@ export default function AuraGenPortalPage() {
 
       {/* Floating System Notification in Debug Mode */}
       {isDebug && notification && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 max-w-lg w-full px-4 animate-in fade-in slide-in-from-top-2 duration-300">
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 max-w-lg w-full px-4">
           <div className="bg-slate-900 text-white text-xs px-4 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <Activity className="w-4 h-4 text-emerald-400 flex-shrink-0 animate-pulse" />
               <span>{notification}</span>
             </div>
             <button
+              type="button"
               onClick={() => setNotification(null)}
               className="text-slate-400 hover:text-white text-sm font-bold"
+              aria-label="Close notification"
             >
               ×
             </button>
@@ -192,45 +236,70 @@ export default function AuraGenPortalPage() {
       )}
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-9 md:py-11">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-5 md:py-8 space-y-4">
         {(!isDebug || activeTab === 'portal') && (
-          <ComplexFinancialForm
-            onFieldFocus={handleFieldFocus}
-            onFieldChange={handleFieldChange}
-            onFieldBlur={handleFieldBlur}
-            isTriggered={isTriggered}
-            stuckField={stuckField}
-            savedValue={savedValue}
-            cognitiveScore={isTriggered && triggerScore !== null ? triggerScore : cognitiveScore}
-            onReset={() => {
-              setHealUi(null);
-              resetTelemetry();
-            }}
-            isDebug={isDebug}
-            isHealedActive={Boolean(healUi)}
-            appliedValues={appliedValues}
-            healedUi={
-              <DynamicRenderer
-                ui={healUi}
-                currentValues={fieldValues}
-                onSubmit={(values) => {
-                  setAppliedValues(values);
-                  setHealUi(null);
-                  resetTelemetry();
-                }}
-                onDismiss={() => {
-                  setHealUi(null);
-                  resetTelemetry();
-                }}
-              />
-            }
-          />
+          <>
+            <CognitiveLoadPanel
+              cognitiveScore={effectiveScore}
+              mouseSpeed={mouseSpeed}
+              pauseTime={pauseTime}
+              rageClicks={rageClicks}
+              activeFieldName={activeFieldName}
+              connectionStatus={connectionStatus}
+              connectionError={connectionError}
+              isTriggered={isTriggered}
+              isDebug={isDebug}
+              onRequestHelp={() => setManualHelpField(activeFieldName || 'tax_id')}
+            />
+
+            <ComplexFinancialForm
+              onFieldFocus={handleFieldFocus}
+              onFieldChange={handleFieldChange}
+              onFieldBlur={handleFieldBlur}
+              isTriggered={isTriggered}
+              stuckField={stuckField}
+              savedValue={savedValue}
+              cognitiveScore={effectiveScore}
+              onReset={() => {
+                setManualHelpField(null);
+                setFallbackReason(undefined);
+                setIsHealLoading(false);
+                resetTelemetry();
+              }}
+              isDebug={isDebug}
+              appliedExample={appliedExample}
+              healedUi={
+                <DynamicRenderer
+                  schema={healSchema}
+                  cognitiveScore={effectiveScore}
+                  isLoading={isHealLoading}
+                  fallbackReason={fallbackReason}
+                  onFillExample={(field, value) => {
+                    setAppliedExample((prev) => ({
+                      field,
+                      value,
+                      seq: (prev?.seq ?? 0) + 1,
+                    }));
+                    setManualHelpField(null);
+                    setFallbackReason(undefined);
+                    resetTelemetry();
+                  }}
+                  onDismiss={() => {
+                    setManualHelpField(null);
+                    setFallbackReason(undefined);
+                    setIsHealLoading(false);
+                    resetTelemetry();
+                  }}
+                />
+              }
+            />
+          </>
         )}
 
         {/* DEBUG-ONLY: Contract Inspector Tab */}
         {isDebug && activeTab === 'contract' && (
           <div className="space-y-6">
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4">
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-xs space-y-4">
               <div className="flex items-center gap-2">
                 <FileCode className="w-5 h-5 text-blue-600" />
                 <h3 className="text-base font-bold text-slate-900">
@@ -243,7 +312,6 @@ export default function AuraGenPortalPage() {
               </p>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-                {/* Outgoing Specification */}
                 <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-blue-900 uppercase tracking-wide">
@@ -267,7 +335,6 @@ export default function AuraGenPortalPage() {
                   </p>
                 </div>
 
-                {/* Incoming Specification */}
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-emerald-900 uppercase tracking-wide">
@@ -292,8 +359,7 @@ export default function AuraGenPortalPage() {
                 </div>
               </div>
 
-              {/* Live Test Trigger */}
-              <div className="pt-4 border-t border-slate-200 flex items-center justify-between">
+              <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs text-slate-600">
                   Trigger immediate verification test with contract payload:
                 </span>
@@ -309,8 +375,7 @@ export default function AuraGenPortalPage() {
               </div>
             </div>
 
-            {/* Last Received Response */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-3">
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-xs space-y-3">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
                 Last Backend Response Received ({lastResponseTime || 'None'})
               </h4>
@@ -326,7 +391,7 @@ export default function AuraGenPortalPage() {
         )}
       </main>
 
-      {/* DEBUG-ONLY: Real-time Telemetry Monitor HUD (Floating Bottom Right / Left) */}
+      {/* DEBUG-ONLY: Real-time Telemetry Monitor HUD */}
       {isDebug && (
         <TelemetryMonitorHUD
           mouseSpeed={mouseSpeed}
@@ -334,7 +399,7 @@ export default function AuraGenPortalPage() {
           rageClicks={rageClicks}
           activeFieldName={activeFieldName}
           activeUserInput={activeUserInput}
-          cognitiveScore={cognitiveScore}
+          cognitiveScore={effectiveScore}
           isSimulating={isSimulating}
           isTriggered={isTriggered}
           connectionStatus={connectionStatus}
@@ -342,7 +407,11 @@ export default function AuraGenPortalPage() {
           lastResponse={lastResponse}
           lastResponseTime={lastResponseTime}
           onSimulate={simulateFrictionScenario}
-          onReset={resetTelemetry}
+          onReset={() => {
+            setManualHelpField(null);
+            setFallbackReason(undefined);
+            resetTelemetry();
+          }}
           backendUrl={backendUrl}
           onBackendUrlChange={setBackendUrl}
         />
