@@ -1,7 +1,52 @@
 const { WebSocketServer } = require("ws");
+const { calculateScore } = require("../telemetryService");
+const { validateTelemetryRequest } = require("../schemas/requestSchema");
 
 const WS_PORT = Number(process.env.WS_PORT) || 5000;
 const WS_PATH = "/ws/telemetry";
+
+// Parses, validates, and scores an incoming WebSocket telemetry message
+function processSocketMessage(rawMessage) {
+  let parsed;
+  try {
+    parsed = JSON.parse(rawMessage.toString());
+  } catch (err) {
+    return {
+      success: false,
+      score: 0,
+      triggerAI: false,
+      stuckField: "",
+      savedValue: "",
+      error: "Invalid JSON telemetry message"
+    };
+  }
+
+  const validation = validateTelemetryRequest(parsed);
+  if (!validation.valid) {
+    return {
+      success: false,
+      score: 0,
+      triggerAI: false,
+      stuckField: "",
+      savedValue: "",
+      error: validation.error
+    };
+  }
+
+  const data = validation.data;
+  const score = calculateScore(data.mouseSpeed, data.pauseTime, data.rageClicks);
+  const triggerAI = score >= 70;
+
+  console.log(`[WebSocket] Field: "${data.fieldName}" | Score: ${score} | Trigger AI: ${triggerAI}`);
+
+  return {
+    success: true,
+    score: score,
+    triggerAI: triggerAI,
+    stuckField: data.fieldName,
+    savedValue: data.userInput || ""
+  };
+}
 
 // Starts the WebSocket server matching the frontend endpoint ws://localhost:5000/ws/telemetry
 function startWebSocketServer() {
@@ -15,7 +60,10 @@ function startWebSocketServer() {
     console.log("[WebSocket] Frontend client connected");
 
     ws.on("message", function (rawMessage) {
-      console.log("[WebSocket] Telemetry packet received (" + rawMessage.length + " bytes)");
+      const result = processSocketMessage(rawMessage);
+      if (!result.success) {
+        console.warn("[WebSocket] Rejected packet:", result.error);
+      }
     });
 
     ws.on("close", function () {
@@ -34,4 +82,4 @@ function startWebSocketServer() {
   return wss;
 }
 
-module.exports = { startWebSocketServer, WS_PORT, WS_PATH };
+module.exports = { startWebSocketServer, processSocketMessage, WS_PORT, WS_PATH };
