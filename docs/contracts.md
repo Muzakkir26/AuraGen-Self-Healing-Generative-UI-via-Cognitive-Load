@@ -1,10 +1,11 @@
-# AuraGen Interface Contracts — v1.2
+# AuraGen Interface Contracts — v1.3
 
 These are the shared message formats between the frontend, backend, AI layer and tests. **Do not change a contract without updating every part that depends on it.** Every change bumps the version at the top of this file.
 
 All timestamps are milliseconds since epoch. All IDs are strings.
 
 **Changelog**
+- v1.3 (2026-12-07): §9 adds `POST /api/heal-ui/stream`, the same trigger sent as Server-Sent Events (`score`, `progress`, `result`, `error`). The `result` event carries exactly the §9 reply. Progress events hold counts only, never model text. `/api/heal-ui` is unchanged.
 - v1.2 (2026-12-04): §4 `meta` adds `streamed` (the reply was read token by token) and `ttftMs` (time from the request to the first token of the first attempt; `null` when not streamed or served from the cache). Streaming is opt-in (`LLM_STREAMING=true`). The component is still validated and compiled only once the whole reply has arrived, so §5 and §9 are unchanged.
 - v1.1 (2026-11-27): one trigger rule everywhere: `triggerAI` is `score >= 70` in the frontend (`src/lib/scoring.ts`) as well as the backend. The frontend used to also trigger on 3+ rage clicks or a 5 s pause alone, which `/api/heal-ui` then declined. The page sends `/api/heal-ui` the exact payload that was scored, and shows the help panel if a reply has no `ui`. No shapes changed.
 - v1.0 (2026-11-27): the frontend is wired end to end. When `/api/telemetry` returns `triggerAI`, the page sends the same live payload to §9 `/api/heal-ui` (URL from `NEXT_PUBLIC_HEAL_UI_URL`, default `http://localhost:3001/api/heal-ui`) and mounts `ui` with `src/components/DynamicRenderer.tsx`. The renderer loads `compiled` through `ai/runtime/loadComponent.js` with the §7 components from `src/components/generated/approvedComponents.tsx`. It shows a static help panel on `ui.fallback` or on a load or render error. §9 example score corrected to 85 (both scoring formulas now agree). No shapes changed.
@@ -257,6 +258,30 @@ How `userInput` becomes `ui.initialValues` (`seedValue` in `server/forms/financi
 `savedValue` always echoes `userInput` as sent.
 
 Cross-origin calls from the Next.js dev server are allowed for the origins in `CORS_ORIGIN` (default `http://localhost:3000`).
+
+### Streaming variant: `POST /api/heal-ui/stream`
+
+Same body and same work as `/api/heal-ui`, but the reply is a `text/event-stream` (Server-Sent Events), so the page can show the score at once and a progress bar while the model writes the component. The agent streams tokens for this call even when `LLM_STREAMING` is off.
+
+| Event | When | `data` |
+|---|---|---|
+| `score` | first, as soon as the telemetry is scored | the `/api/telemetry` fields: `{ success, score, triggerAI, stuckField, savedValue }` |
+| `progress` | while the model streams (first token, then at most every 100 ms) | `{ tokens, chars, elapsedMs }` |
+| `result` | last, once | the full §9 reply (`ui` + `generation`), identical to `/api/heal-ui` for the same body |
+| `error` | instead of `result`, if the server fails after the stream started | `{ success: false, error: "Internal server error" }` |
+
+Model text is never sent before it has passed the validator: the browser only sees code inside `result.ui.compiled`. Invalid telemetry gets the same plain `400` JSON body as `/api/heal-ui` (no stream). Below the threshold, on cooldown or on a cache hit there are no `progress` events.
+
+```
+event: score
+data: {"success":true,"score":85,"triggerAI":true,"stuckField":"annual_income","savedValue":"<value typed by user>"}
+
+event: progress
+data: {"tokens":1,"chars":24,"elapsedMs":13}
+
+event: result
+data: {"success":true,"score":85,...,"ui":{"type":"ui.generated",...},"generation":{...}}
+```
 
 ## 10. Insights (frontend → backend, HTTP)
 

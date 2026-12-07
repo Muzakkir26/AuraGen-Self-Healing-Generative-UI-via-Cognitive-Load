@@ -16,6 +16,7 @@ Everything between "the backend decided to generate a UI" and "the browser recei
 | Generation cache (LRU + TTL, shared safely across users) | `agent/cache.js` | Done |
 | Backend route `POST /api/generate` | `../server/routes/generateRoute.js` | Done |
 | Trigger `POST /api/heal-ui` (score ≥ 70 → generate) | `../server/routes/healUiRoute.js` | Done |
+| Streamed trigger `POST /api/heal-ui/stream` (Server-Sent Events: score, progress, result) | `../server/routes/healUiRoute.js` | Done |
 | Generation audit (pass rate, latency, violations) | `audit/runAudit.js` | Done |
 | Renderer runtime: `compiled` → component, keep typed values | `runtime/loadComponent.js` | Done |
 | Token streaming from the model (time to first token, validate once complete) | `agent/codeGenAgent.js`, `agent/llm.js` | Done |
