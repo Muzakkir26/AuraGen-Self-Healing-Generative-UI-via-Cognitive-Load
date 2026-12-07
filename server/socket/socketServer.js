@@ -1,6 +1,7 @@
-const { WebSocketServer } = require("ws");
+const { WebSocket, WebSocketServer } = require("ws");
 const { calculateScore } = require("../telemetryService");
 const { validateTelemetryRequest } = require("../schemas/requestSchema");
+const { validateTelemetryResponse } = require("../schemas/responseSchema");
 
 const WS_PORT = Number(process.env.WS_PORT) || 5000;
 const WS_PATH = "/ws/telemetry";
@@ -48,6 +49,29 @@ function processSocketMessage(rawMessage) {
   };
 }
 
+// Validates outgoing score payload and sends it back to the connected frontend client
+function sendScoreResult(ws, result) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    return false;
+  }
+
+  const responseValidation = validateTelemetryResponse(result);
+  if (!responseValidation.valid) {
+    ws.send(JSON.stringify({
+      success: false,
+      score: 0,
+      triggerAI: false,
+      stuckField: "",
+      savedValue: "",
+      error: `Response validation error: ${responseValidation.error}`
+    }));
+    return false;
+  }
+
+  ws.send(JSON.stringify(responseValidation.data));
+  return true;
+}
+
 // Starts the WebSocket server matching the frontend endpoint ws://localhost:5000/ws/telemetry
 function startWebSocketServer() {
   const wss = new WebSocketServer({ port: WS_PORT, path: WS_PATH });
@@ -64,6 +88,7 @@ function startWebSocketServer() {
       if (!result.success) {
         console.warn("[WebSocket] Rejected packet:", result.error);
       }
+      sendScoreResult(ws, result);
     });
 
     ws.on("close", function () {
@@ -82,4 +107,4 @@ function startWebSocketServer() {
   return wss;
 }
 
-module.exports = { startWebSocketServer, processSocketMessage, WS_PORT, WS_PATH };
+module.exports = { startWebSocketServer, processSocketMessage, sendScoreResult, WS_PORT, WS_PATH };
