@@ -425,7 +425,9 @@ export function useCognitiveTelemetry(options: UseCognitiveTelemetryOptions = {}
 
   // Separate simulation runner that does not hang UI buttons
   const simulateFrictionScenario = useCallback(
-    async (scenario: 'contract-exact' | 'high-hesitation' | 'rage-clicks') => {
+    async (
+      scenario: 'contract-exact' | 'high-hesitation' | 'rage-clicks' | 'calm-baseline' | 'recovery'
+    ) => {
       try {
         setIsSimulating(true);
 
@@ -443,6 +445,22 @@ export function useCognitiveTelemetry(options: UseCognitiveTelemetryOptions = {}
             mouseSpeed: 15,
             pauseTime: 8,
             rageClicks: 1,
+            fieldName: activeFieldRef.current || 'annual_income',
+            userInput: activeInputRef.current || '50000',
+          };
+        } else if (scenario === 'calm-baseline') {
+          simPayload = {
+            mouseSpeed: 24,
+            pauseTime: 0,
+            rageClicks: 0,
+            fieldName: activeFieldRef.current || 'annual_income',
+            userInput: activeInputRef.current || '50000',
+          };
+        } else if (scenario === 'recovery') {
+          simPayload = {
+            mouseSpeed: 0,
+            pauseTime: 0,
+            rageClicks: 0,
             fieldName: activeFieldRef.current || 'annual_income',
             userInput: activeInputRef.current || '50000',
           };
@@ -470,6 +488,11 @@ export function useCognitiveTelemetry(options: UseCognitiveTelemetryOptions = {}
         );
         setCognitiveScore(score);
 
+        if (!triggerAI && score < frictionThreshold && hasTriggeredRef.current) {
+          hasTriggeredRef.current = false;
+          setIsTriggered(false);
+        }
+
         const response = await sendTelemetry(simPayload, { isSimulation: true });
         if (response === null && wsRef.current?.readyState !== WebSocket.OPEN && triggerAI && !hasTriggeredRef.current) {
           hasTriggeredRef.current = true;
@@ -490,7 +513,7 @@ export function useCognitiveTelemetry(options: UseCognitiveTelemetryOptions = {}
         setIsSimulating(false);
       }
     },
-    [sendTelemetry]
+    [frictionThreshold, sendTelemetry]
   );
 
   const resetTelemetry = useCallback(() => {

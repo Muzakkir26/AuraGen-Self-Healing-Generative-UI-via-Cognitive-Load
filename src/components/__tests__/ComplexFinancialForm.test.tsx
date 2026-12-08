@@ -112,4 +112,42 @@ describe('ComplexFinancialForm live validation, auto-compute, and self-healing h
       expect(screen.queryByTestId('inline-help-naics_code')).not.toBeInTheDocument();
     });
   });
+
+  test('morphs between static form and step-by-step wizard while preserving all typed form inputs', async () => {
+    const onOpenWizardMode = jest.fn();
+    const { rerender } = render(
+      <ComplexFinancialForm {...baseProps} onOpenWizardMode={onOpenWizardMode} />
+    );
+
+    const einInput = screen.getByLabelText(/Federal EIN/i, { selector: 'input' });
+    fireEvent.change(einInput, { target: { value: '47-1829304' } });
+
+    rerender(
+      <ComplexFinancialForm
+        {...baseProps}
+        isTriggered={true}
+        stuckField="annual_income"
+        cognitiveScore={85}
+        isWizardMorphed={true}
+        healedUi={<div data-testid="morphed-wizard">Wizard Content</div>}
+      />
+    );
+
+    expect(await screen.findByTestId('morphed-wizard')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByLabelText(/Federal EIN/i, { selector: 'input' })).not.toBeInTheDocument();
+    });
+
+    rerender(
+      <ComplexFinancialForm
+        {...baseProps}
+        isTriggered={false}
+        isWizardMorphed={false}
+        appliedExample={{ field: 'annual_income', value: '50000', seq: 1 }}
+      />
+    );
+
+    expect(await screen.findByLabelText(/Federal EIN/i, { selector: 'input' })).toHaveValue('47-1829304');
+    expect(screen.getByLabelText(/Gross Annual Taxable Revenue/i, { selector: 'input' })).toHaveValue('50000');
+  });
 });

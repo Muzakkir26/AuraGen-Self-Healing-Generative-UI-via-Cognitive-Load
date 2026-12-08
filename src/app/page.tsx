@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { PortalHeader } from '@/components/portal/PortalHeader';
 import { ComplexFinancialForm } from '@/components/portal/ComplexFinancialForm';
 import { CognitiveLoadPanel } from '@/components/telemetry/CognitiveLoadPanel';
@@ -8,7 +8,7 @@ import { TelemetryMonitorHUD } from '@/components/telemetry/TelemetryMonitorHUD'
 import { useCognitiveTelemetry } from '@/hooks/useCognitiveTelemetry';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { DynamicRenderer, type HelpBoxNode } from '@/components/DynamicRenderer';
+import { DynamicRenderer, type HelpBoxNode, type WizardNode } from '@/components/DynamicRenderer';
 import { getFieldHelp } from '@/lib/fieldHelp';
 import { requestHealedUi } from '@/lib/healUi';
 import {
@@ -29,6 +29,9 @@ export default function AuraGenPortalPage() {
   const [isHealLoading, setIsHealLoading] = useState<boolean>(false);
   const [fallbackReason, setFallbackReason] = useState<string | undefined>(undefined);
   const [manualHelpField, setManualHelpField] = useState<string | null>(null);
+  const [isWizardMorphed, setIsWizardMorphed] = useState<boolean>(false);
+  const [isDemoRunning, setIsDemoRunning] = useState<boolean>(false);
+  const demoTimersRef = useRef<NodeJS.Timeout[]>([]);
   const [appliedExample, setAppliedExample] = useState<{
     field: string;
     value: string;
@@ -47,12 +50,19 @@ export default function AuraGenPortalPage() {
     }
   }, []);
 
+  useEffect(() => {
+    return () => {
+      demoTimersRef.current.forEach(clearTimeout);
+    };
+  }, []);
+
   const {
     mouseSpeed,
     pauseTime,
     rageClicks,
     activeFieldName,
     activeUserInput,
+    fieldValues,
     cognitiveScore,
     isSimulating,
     isTriggered,
@@ -115,14 +125,67 @@ export default function AuraGenPortalPage() {
     }
   }, [isTriggered]);
 
-  const effectiveScore = isTriggered && triggerScore !== null ? Math.max(triggerScore, cognitiveScore) : cognitiveScore;
+  const handleRunConfusionDemo = useCallback(() => {
+    demoTimersRef.current.forEach(clearTimeout);
+    demoTimersRef.current = [];
+    setIsDemoRunning(true);
+    setIsWizardMorphed(false);
+
+    // Step 1: calm baseline
+    simulateFrictionScenario('calm-baseline');
+
+    // Step 2: escalating hesitation
+    demoTimersRef.current.push(
+      setTimeout(() => {
+        simulateFrictionScenario('high-hesitation');
+      }, 900)
+    );
+
+    // Step 3: confusion spike >= 70 (triggers self-healing UI)
+    demoTimersRef.current.push(
+      setTimeout(() => {
+        simulateFrictionScenario('contract-exact');
+      }, 1800)
+    );
+
+    // Step 4: recovery back to 0 baseline
+    demoTimersRef.current.push(
+      setTimeout(() => {
+        simulateFrictionScenario('recovery');
+        setIsDemoRunning(false);
+      }, 4200)
+    );
+  }, [simulateFrictionScenario]);
+
+  const effectiveScore =
+    isTriggered && triggerScore !== null ? Math.max(triggerScore, cognitiveScore) : cognitiveScore;
   const activeHelpField = isTriggered
     ? stuckField || activeFieldName || 'annual_income'
     : manualHelpField;
 
-  const healSchema: HelpBoxNode | null = useMemo(() => {
+  const healSchema: HelpBoxNode | WizardNode | null = useMemo(() => {
     if (!activeHelpField || fallbackReason) return null;
     const entry = getFieldHelp(activeHelpField);
+    if (isWizardMorphed) {
+      return {
+        type: 'wizard',
+        field: entry.field,
+        title: `Guided Wizard: ${entry.title}`,
+        text: entry.explanation,
+        example: entry.example,
+        children: [
+          {
+            type: 'badge',
+            text: `Field: ${entry.field}`,
+            variant: 'info',
+          },
+          {
+            type: 'helpText',
+            text: 'Your previously entered form values stay preserved while you complete this step.',
+          },
+        ],
+      };
+    }
     return {
       type: 'helpBox',
       field: entry.field,
@@ -131,7 +194,7 @@ export default function AuraGenPortalPage() {
       example: entry.example,
       actionLabel: 'Fill example',
     };
-  }, [activeHelpField, fallbackReason]);
+  }, [activeHelpField, fallbackReason, isWizardMorphed]);
 
   const getConnectionBadge = () => {
     switch (connectionStatus) {
@@ -161,11 +224,10 @@ export default function AuraGenPortalPage() {
               <button
                 type="button"
                 onClick={() => setActiveTab('portal')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 ${
-                  activeTab === 'portal'
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 ${activeTab === 'portal'
                     ? 'bg-blue-50 text-blue-700 border border-blue-200 shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                }`}
+                  }`}
               >
                 <Zap className="w-3.5 h-3.5" />
                 <span>Interactive Application</span>
@@ -174,11 +236,10 @@ export default function AuraGenPortalPage() {
               <button
                 type="button"
                 onClick={() => setActiveTab('contract')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 ${
-                  activeTab === 'contract'
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 ${activeTab === 'contract'
                     ? 'bg-blue-50 text-blue-700 border border-blue-200 shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                }`}
+                  }`}
               >
                 <FileCode className="w-3.5 h-3.5" />
                 <span>Backend Contract Inspector</span>
@@ -249,6 +310,8 @@ export default function AuraGenPortalPage() {
               connectionError={connectionError}
               isTriggered={isTriggered}
               isDebug={isDebug}
+              isDemoRunning={isDemoRunning}
+              onRunDemo={handleRunConfusionDemo}
               onRequestHelp={() => setManualHelpField(activeFieldName || 'tax_id')}
             />
 
@@ -264,16 +327,27 @@ export default function AuraGenPortalPage() {
                 setManualHelpField(null);
                 setFallbackReason(undefined);
                 setIsHealLoading(false);
+                setIsWizardMorphed(false);
                 resetTelemetry();
               }}
               isDebug={isDebug}
+              isWizardMorphed={isWizardMorphed}
+              onOpenWizardMode={() => {
+                if (!activeHelpField) {
+                  setManualHelpField(activeFieldName || 'annual_income');
+                }
+                setIsWizardMorphed(true);
+              }}
               appliedExample={appliedExample}
               healedUi={
                 <DynamicRenderer
                   schema={healSchema}
                   cognitiveScore={effectiveScore}
+                  targetField={activeHelpField || undefined}
+                  currentValue={activeHelpField ? fieldValues[activeHelpField] || '' : ''}
                   isLoading={isHealLoading}
                   fallbackReason={fallbackReason}
+                  onOpenWizardMode={() => setIsWizardMorphed(true)}
                   onFillExample={(field, value) => {
                     setAppliedExample((prev) => ({
                       field,
@@ -282,12 +356,14 @@ export default function AuraGenPortalPage() {
                     }));
                     setManualHelpField(null);
                     setFallbackReason(undefined);
+                    setIsWizardMorphed(false);
                     resetTelemetry();
                   }}
                   onDismiss={() => {
                     setManualHelpField(null);
                     setFallbackReason(undefined);
                     setIsHealLoading(false);
+                    setIsWizardMorphed(false);
                     resetTelemetry();
                   }}
                 />
@@ -322,7 +398,7 @@ export default function AuraGenPortalPage() {
                     </Badge>
                   </div>
                   <pre className="text-xs font-mono bg-slate-900 text-cyan-300 p-3 rounded-lg overflow-x-auto">
-{`{
+                    {`{
   "mouseSpeed": 120,
   "pauseTime": 5,
   "rageClicks": 4,
@@ -345,7 +421,7 @@ export default function AuraGenPortalPage() {
                     </Badge>
                   </div>
                   <pre className="text-xs font-mono bg-slate-900 text-emerald-300 p-3 rounded-lg overflow-x-auto">
-{`{
+                    {`{
   "success": true,
   "score": 85,
   "triggerAI": true,
@@ -410,6 +486,7 @@ export default function AuraGenPortalPage() {
           onReset={() => {
             setManualHelpField(null);
             setFallbackReason(undefined);
+            setIsWizardMorphed(false);
             resetTelemetry();
           }}
           backendUrl={backendUrl}

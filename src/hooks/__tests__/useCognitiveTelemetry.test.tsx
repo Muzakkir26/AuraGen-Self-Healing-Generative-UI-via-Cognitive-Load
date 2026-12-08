@@ -1,5 +1,5 @@
 import { renderHook, act } from '@testing-library/react';
-import { useCognitiveTelemetry } from '../useCognitiveTelemetry';
+import { useCognitiveTelemetry, useCognitiveLoadScore } from '../useCognitiveTelemetry';
 import { computeCognitiveScore } from '@/lib/scoring';
 
 describe('trigger rule', () => {
@@ -16,14 +16,29 @@ describe('trigger rule', () => {
 describe('useCognitiveTelemetry', () => {
   beforeEach(() => {
     jest.useFakeTimers();
-    (global as any).fetch = jest.fn(async () => ({
-      ok: true,
-      json: async () => ({ success: true, score: 0, triggerAI: false, stuckField: '', savedValue: '' }),
-    }));
+    (global as unknown as { fetch: jest.Mock }).fetch = jest.fn(async (_url, init) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      const { score, triggerAI } = computeCognitiveScore(
+        Number(body.mouseSpeed || 0),
+        Number(body.pauseTime || 0),
+        Number(body.rageClicks || 0)
+      );
+      return {
+        ok: true,
+        json: async () => ({
+          success: true,
+          score,
+          triggerAI,
+          stuckField: body.fieldName || '',
+          savedValue: body.userInput || '',
+        }),
+      };
+    });
   });
+
   afterEach(() => {
     jest.useRealTimers();
-    delete (global as any).fetch;
+    delete (global as unknown as { fetch?: jest.Mock }).fetch;
   });
 
   test('re-rendering with a new onTriggerAI does not restart the timers', () => {
@@ -40,7 +55,6 @@ describe('useCognitiveTelemetry', () => {
   });
 
   test('measures hesitation while telemetry replies keep arriving', async () => {
-    // A new onTriggerAI on every render, exactly like the page passes it.
     const { result } = renderHook(() =>
       useCognitiveTelemetry({ enableWebSocket: false, streamingIntervalMs: 800, onTriggerAI: () => {} })
     );
@@ -57,5 +71,82 @@ describe('useCognitiveTelemetry', () => {
     expect(result.current.fieldValues).toEqual({});
     act(() => result.current.handleFieldChange('annual_income', '81000'));
     expect(result.current.fieldValues).toEqual({ annual_income: '81000' });
+  });
+
+  test('Week 3 score-spike lifecycle: calm typing -> confusion spike -> decay to zero resets trigger', async () => {
+    const onTriggerAI = jest.fn();
+    const { result } = renderHook(() =>
+      useCognitiveTelemetry({
+        enableWebSocket: false,
+        streamingIntervalMs: 800,
+        frictionThreshold: 70,
+        onTriggerAI,
+      })
+    );
+
+    // 1. Calm typing phase: focus + type keeps pauseTime at 0 and score below 70.
+    act(() => {
+      result.current.handleFieldFocus('annual_income', '');
+      result.current.handleFieldChange('annual_income', '50000');
+    });
+    expect(result.current.cognitiveScore).toBeLessThan(70);
+    expect(result.current.isTriggered).toBe(false);
+    expect(onTriggerAI).not.toHaveBeenCalled();
+
+    // 2. Confusion phase: 5s pause on focused field + 4 rapid rage clicks in one spot.
+    for (let i = 0; i < 6; i++) {
+      await act(async () => {
+        jest.advanceTimersByTime(1000);
+        await Promise.resolve();
+      });
+    }
+    expect(result.current.pauseTime).toBeGreaterThanOrEqual(5);
+
+    act(() => {
+      for (let c = 0; c < 4; c++) {
+        window.dispatchEvent(new MouseEvent('click', { clientX: 200 + c * 2, clientY: 200 }));
+        jest.advanceTimersByTime(100);
+      }
+    });
+    expect(result.current.rageClicks).toBeGreaterThanOrEqual(4);
+
+    // Advance one telemetry tick to observe score crossing 70 and firing onTriggerAI.
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(result.current.cognitiveScore).toBeGreaterThanOrEqual(70);
+    expect(result.current.isTriggered).toBe(true);
+    expect(onTriggerAI).toHaveBeenCalledTimes(1);
+    expect(onTriggerAI.mock.calls[0][0]).toMatchObject({
+      triggerAI: true,
+      stuckField: 'annual_income',
+      savedValue: '50000',
+    });
+
+    // 3. Recovery phase: user resumes typing (pauseTime resets) and stops clicking (rageClicks decay by 1 every 2s).
+    act(() => {
+      result.current.handleFieldChange('annual_income', '55000');
+      result.current.handleFieldBlur();
+    });
+
+    for (let i = 0; i < 6; i++) {
+      await act(async () => {
+        jest.advanceTimersByTime(2000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    }
+
+    expect(result.current.rageClicks).toBe(0);
+    expect(result.current.cognitiveScore).toBe(0);
+    expect(result.current.isTriggered).toBe(false);
+  });
+
+  test('useCognitiveLoadScore exposes live score for consumers', async () => {
+    const { result } = renderHook(() => useCognitiveLoadScore({ enableWebSocket: false }));
+    expect(result.current).toBe(0);
   });
 });

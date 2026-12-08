@@ -5,9 +5,11 @@ import {
   Activity,
   AlertTriangle,
   Clock,
+  Download,
   Flame,
   HelpCircle,
   MousePointer,
+  Play,
   Sparkles,
   Wifi,
   WifiOff,
@@ -26,6 +28,8 @@ export interface CognitiveLoadPanelProps {
   connectionError: string | null;
   isTriggered: boolean;
   isDebug: boolean;
+  isDemoRunning?: boolean;
+  onRunDemo?: () => void;
   onRequestHelp?: () => void;
 }
 
@@ -84,6 +88,8 @@ export function CognitiveLoadPanel({
   connectionError,
   isTriggered,
   isDebug,
+  isDemoRunning = false,
+  onRunDemo,
   onRequestHelp,
 }: CognitiveLoadPanelProps) {
   const clampedScore = Math.min(100, Math.max(0, Math.round(cognitiveScore)));
@@ -115,6 +121,29 @@ export function CognitiveLoadPanel({
     return () => clearInterval(interval);
   }, [isDebug]);
 
+  const handleExportTimeline = () => {
+    if (typeof window === 'undefined') return;
+    const peak = history.reduce((max, pt) => Math.max(max, pt.score), 0);
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      threshold: 70,
+      peakScore: peak,
+      samples: history.map((pt) => ({
+        timestamp: new Date(pt.t).toISOString(),
+        elapsedSec: history.length > 0 ? Number(((pt.t - history[0].t) / 1000).toFixed(1)) : 0,
+        score: pt.score,
+        triggered: pt.score >= 70,
+      })),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'auragen-score-timeline.json';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   // Normal mode: small, friendly indicator with zero technical numbers.
   if (!isDebug) {
     return (
@@ -143,6 +172,7 @@ export function CognitiveLoadPanel({
   const tone = getScoreTone(clampedScore);
   const conn = getConnectionDisplay(connectionStatus);
   const triggerActive = isTriggered || clampedScore >= 70;
+  const peakScore = history.reduce((max, pt) => Math.max(max, pt.score), clampedScore);
 
   // Build 60-second inline SVG line chart points.
   const chartW = 320;
@@ -237,10 +267,12 @@ export function CognitiveLoadPanel({
           </p>
         </div>
 
-        {/* Last 60 Seconds Inline SVG Chart */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1.5">
-          <div className="flex items-center justify-between text-[11px] text-slate-600">
-            <span className="font-semibold">Score History (Last 60s)</span>
+        {/* Last 60 Seconds Inline SVG Chart + Week 3 Validation Controls */}
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-600">
+            <span className="font-semibold">
+              Score History (60s) · <span className="font-mono">Peak: {peakScore}</span>
+            </span>
             <span className="font-mono text-rose-600">Threshold: 70</span>
           </div>
           <svg
@@ -268,6 +300,27 @@ export function CognitiveLoadPanel({
               points={chartPoints}
             />
           </svg>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {onRunDemo && (
+              <button
+                type="button"
+                onClick={onRunDemo}
+                disabled={isDemoRunning}
+                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <Play className="h-3 w-3" />
+                <span>{isDemoRunning ? 'Running W3 Demo...' : 'Run W3 Confusion Demo'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleExportTimeline}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-slate-400"
+            >
+              <Download className="h-3 w-3" />
+              <span>Export Timeline</span>
+            </button>
+          </div>
         </div>
       </div>
 

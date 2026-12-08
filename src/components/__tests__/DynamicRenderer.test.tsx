@@ -109,4 +109,57 @@ describe('DynamicRenderer (approved JSON schema)', () => {
       window.matchMedia = originalMatchMedia;
     }
   });
+
+  test('renders multi-step wizard JSON schema preserving currentValue and applying edited answer', async () => {
+    const onFillExample = jest.fn();
+    render(
+      <DynamicRenderer
+        schema={{
+          type: 'wizard',
+          field: 'annual_income',
+          title: 'Guided Income Wizard',
+          text: 'Enter positive gross annual revenue.',
+          example: '50000',
+          unknownProp: 'ignored',
+          children: [{ type: 'badge', text: 'Step Guide', variant: 'info' }],
+        }}
+        currentValue="72000"
+        onFillExample={onFillExample}
+      />
+    );
+
+    expect(screen.getByTestId('guided-wizard')).toBeInTheDocument();
+    expect(screen.getByText('Step 1 of 2')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    const input = await screen.findByLabelText(/enter or review value/i);
+    expect(input).toHaveValue('72000');
+
+    fireEvent.change(input, { target: { value: '81000' } });
+    fireEvent.click(screen.getByRole('button', { name: /apply & return/i }));
+    expect(onFillExample).toHaveBeenCalledWith('annual_income', '81000');
+  });
+
+  test('provides an interactive static fallback wizard when schema fails or fallbackReason is set', async () => {
+    const onFillExample = jest.fn();
+    render(
+      <DynamicRenderer
+        schema={{ type: 'invalid_node' }}
+        targetField="tax_id"
+        currentValue="47-18"
+        onFillExample={onFillExample}
+      />
+    );
+
+    expect(screen.getByTestId('heal-fallback')).toHaveTextContent('invalid-schema');
+    fireEvent.click(screen.getByRole('button', { name: /open static fallback wizard/i }));
+    expect(screen.getByTestId('guided-wizard')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    const input = await screen.findByLabelText(/enter or review value/i);
+    expect(input).toHaveValue('47-18');
+    fireEvent.click(screen.getByRole('button', { name: /use sample/i }));
+    fireEvent.click(screen.getByRole('button', { name: /apply & return/i }));
+    expect(onFillExample).toHaveBeenCalledWith('tax_id', '47-1829304');
+  });
 });

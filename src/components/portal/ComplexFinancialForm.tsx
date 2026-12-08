@@ -26,6 +26,7 @@ import {
   Flame,
   Lightbulb,
   Sparkles,
+  Wand2,
   X,
 } from 'lucide-react';
 
@@ -39,8 +40,12 @@ interface ComplexFinancialFormProps {
   cognitiveScore: number;
   onReset: () => void;
   isDebug?: boolean;
-  /** Optional schema-rendered help card passed from page.tsx. */
+  /** Optional schema-rendered help card or wizard passed from page.tsx. */
   healedUi?: React.ReactNode;
+  /** When true, smoothly morphs the static form out in favor of the step-by-step wizard. */
+  isWizardMorphed?: boolean;
+  /** Opens step-by-step wizard focus mode from the inline help box. */
+  onOpenWizardMode?: () => void;
   /** External fill-example trigger (e.g. from DynamicRenderer). */
   appliedExample?: { field: string; value: string; seq: number } | null;
   /** Values merged back into the form. */
@@ -48,7 +53,7 @@ interface ComplexFinancialFormProps {
 }
 
 const SWAP_TRANSITION = {
-  duration: 0.16,
+  duration: 0.14,
   ease: [0.22, 1, 0.36, 1] as const,
 };
 
@@ -159,11 +164,13 @@ function InlineHelpBox({
   fieldId,
   computedExample,
   onFillExample,
+  onOpenWizardMode,
   onClose,
 }: {
   fieldId: string;
   computedExample?: string | null;
   onFillExample: (field: string, value: string) => void;
+  onOpenWizardMode?: () => void;
   onClose: () => void;
 }) {
   const help = getFieldHelp(fieldId);
@@ -206,15 +213,28 @@ function InlineHelpBox({
             {displayExample}
           </code>
         </span>
-        <Button
-          type="button"
-          size="sm"
-          variant="primary"
-          onClick={() => onFillExample(fieldId, sampleValue)}
-          leftIcon={<Sparkles className="h-3 w-3" />}
-        >
-          Fill example
-        </Button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {onOpenWizardMode && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onOpenWizardMode}
+              leftIcon={<Wand2 className="h-3 w-3" />}
+            >
+              Step-by-Step
+            </Button>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="primary"
+            onClick={() => onFillExample(fieldId, sampleValue)}
+            leftIcon={<Sparkles className="h-3 w-3" />}
+          >
+            Fill example
+          </Button>
+        </div>
       </div>
     </motion.div>
   );
@@ -231,6 +251,8 @@ export function ComplexFinancialForm({
   onReset,
   isDebug = false,
   healedUi,
+  isWizardMorphed = false,
+  onOpenWizardMode,
   appliedExample,
   appliedValues,
 }: ComplexFinancialFormProps) {
@@ -483,7 +505,7 @@ export function ComplexFinancialForm({
           )}
         </AnimatePresence>
 
-        {healedUi}
+        {!isWizardMorphed && healedUi}
 
         <AnimatePresence mode="wait" initial={false}>
           {isSubmitted ? (
@@ -514,6 +536,17 @@ export function ComplexFinancialForm({
                   File Another Return
                 </Button>
               </Card>
+            </motion.div>
+          ) : isWizardMorphed && healedUi ? (
+            <motion.div
+              key="morphed-wizard-state"
+              layout
+              initial={{ opacity: 0, y: 8, scale: 0.985 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.985 }}
+              transition={SWAP_TRANSITION}
+            >
+              {healedUi}
             </motion.div>
           ) : (
             <motion.div
@@ -596,6 +629,7 @@ export function ComplexFinancialForm({
                                   fieldId={field.key}
                                   computedExample={computedLiability}
                                   onFillExample={handleFillExample}
+                                  onOpenWizardMode={onOpenWizardMode}
                                   onClose={() => {
                                     setHelpDismissed(true);
                                     onReset();
@@ -654,6 +688,7 @@ export function ComplexFinancialForm({
                             <InlineHelpBox
                               fieldId="accounting_method"
                               onFillExample={handleFillExample}
+                              onOpenWizardMode={onOpenWizardMode}
                               onClose={() => {
                                 setHelpDismissed(true);
                                 onReset();
@@ -704,6 +739,7 @@ export function ComplexFinancialForm({
                           <InlineHelpBox
                             fieldId="covenant_compliance"
                             onFillExample={handleFillExample}
+                            onOpenWizardMode={onOpenWizardMode}
                             onClose={() => {
                               setHelpDismissed(true);
                               onReset();

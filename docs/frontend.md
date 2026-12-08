@@ -1,12 +1,11 @@
-# Frontend guide (Member-02): Week 1 Telemetry Tracker
+# Frontend guide (Member-02): Weeks 1–4 Telemetry, Rendering & Morphing UI
 
-## 🎯 Week 1 Milestone: Telemetry Tracker & Friction Engine (Member 2 — Frontend & UI)
+## 🎯 Milestones (Member 2 — Frontend & UI)
 
-As defined in the Project 1 Development Plan:
-> **Week 1: Frontend & Rendering (Next.js 14, React 18, TypeScript strict, Tailwind 3.4)**:
-> *"Telemetry Tracker: Build a custom React hook to track mouse velocity, hesitation, and click patterns, streaming them via WebSockets."*
-
-This repository is strictly scoped to **Week 1 only**. All Week 2–4 modules (AST Injector, Dynamic In-Browser Code Compilation, Framer Motion wizard morphing, and Generative UI component schemas) are deferred to subsequent weeks.
+- **Week 1**: Custom React telemetry hook (`useCognitiveTelemetry.ts`), WebSocket streaming + HTTP fallback, field-level hesitation, mouse velocity & rage-click decay, and debug HUD.
+- **Week 2**: Safe schema-driven `DynamicRenderer.tsx`, approved components, and `/api/heal-ui` integration.
+- **Week 3**: Score-spike validation (`useCognitiveTelemetry.test.tsx`, `scripts/validate-score-spike.js`, `docs/evidence/`) + live `CognitiveLoadPanel.tsx` 60-second SVG chart, W3 Confusion Demo, and timeline export.
+- **Week 4**: Framer Motion morphing transitions (`AnimatePresence` + `MotionConfig reducedMotion="user"`, < 300ms), inline self-healing help box (`fieldHelp.ts`), static 2-step fallback wizard, Error Boundary, live form validation (`fieldValidation.ts`), and typed-data preservation.
 
 ---
 
@@ -141,7 +140,8 @@ Follow these steps to test all Week 1 requirements:
 ```
 AuraGen-Self-Healing-Generative-UI-via-Cognitive-Load/
 ├── scripts/
-│   └── mock-ws-server.js        # Local Node.js WebSocket mock server (port 5000)
+│   ├── mock-ws-server.js        # Local Node.js WebSocket mock server (port 5000)
+│   └── validate-score-spike.js  # Week 3 score-spike simulation & SVG/JSON evidence generator
 ├── src/
 │   ├── app/
 │   │   ├── api/
@@ -151,10 +151,12 @@ AuraGen-Self-Healing-Generative-UI-via-Cognitive-Load/
 │   │   ├── layout.tsx           # App layout
 │   │   └── page.tsx             # Main portal with ?debug=true query switch
 │   ├── components/
+│   │   ├── DynamicRenderer.tsx  # Schema-driven renderer + Framer Motion + static fallback wizard
 │   │   ├── portal/
-│   │   │   ├── ComplexFinancialForm.tsx # Clean underwriting form with empty placeholders
-│   │   │   └── PortalHeader.tsx         # Portal branding & single connection badge
+│   │   │   ├── ComplexFinancialForm.tsx # Finance & Tax form with live validation & inline help box
+│   │   │   └── PortalHeader.tsx         # Neutral portal branding & single connection badge
 │   │   ├── telemetry/
+│   │   │   ├── CognitiveLoadPanel.tsx   # Live Cognitive Load Panel + 60s SVG chart & W3 demo
 │   │   │   └── TelemetryMonitorHUD.tsx  # Dockable HUD (bottom-right/left, collapsed by default)
 │   │   └── ui/
 │   │       ├── Badge.tsx        # Accessible status indicators
@@ -163,8 +165,10 @@ AuraGen-Self-Healing-Generative-UI-via-Cognitive-Load/
 │   │       ├── Input.tsx        # Input with dynamic stuck-field highlighting
 │   │       └── ProgressBar.tsx  # Real-time cognitive score meter
 │   ├── hooks/
-│   │   └── useCognitiveTelemetry.ts # Week 1 custom React telemetry tracker hook
+│   │   └── useCognitiveTelemetry.ts # Custom React telemetry tracker hook + useCognitiveLoadScore
 │   ├── lib/
+│   │   ├── fieldHelp.ts         # Plain-English explanations & examples for every field
+│   │   ├── fieldValidation.ts   # Live validation rules & auto-computed tax liability
 │   │   └── scoring.ts           # Shared contract validation & calibrated scoring formula
 │   └── types/
 │       └── telemetry.ts         # Strict contract TypeScript definitions

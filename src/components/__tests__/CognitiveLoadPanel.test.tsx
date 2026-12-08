@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { CognitiveLoadPanel } from '../telemetry/CognitiveLoadPanel';
 
@@ -23,9 +23,11 @@ describe('CognitiveLoadPanel', () => {
     expect(screen.getByRole('button', { name: /need help\?/i })).toBeInTheDocument();
     expect(screen.queryByText(/px\/s/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Cognitive Load Score/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /run w3 confusion demo/i })).not.toBeInTheDocument();
   });
 
-  test('debug mode renders live score, signals, scoring rule, and 60-second SVG chart', () => {
+  test('debug mode renders live score, signals, scoring rule, 60s SVG chart, and Week 3 controls', () => {
+    const onRunDemo = jest.fn();
     render(
       <CognitiveLoadPanel
         cognitiveScore={85}
@@ -37,6 +39,7 @@ describe('CognitiveLoadPanel', () => {
         connectionError={null}
         isTriggered={true}
         isDebug={true}
+        onRunDemo={onRunDemo}
       />
     );
 
@@ -51,5 +54,9 @@ describe('CognitiveLoadPanel', () => {
     expect(
       screen.getByRole('img', { name: /cognitive load score over the last 60 seconds/i })
     ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /run w3 confusion demo/i }));
+    expect(onRunDemo).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: /export timeline/i })).toBeInTheDocument();
   });
 });
