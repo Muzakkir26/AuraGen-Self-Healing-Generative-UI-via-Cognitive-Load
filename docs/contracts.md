@@ -1,10 +1,11 @@
-# AuraGen Interface Contracts — v1.3
+# AuraGen Interface Contracts — v1.4
 
 These are the shared message formats between the frontend, backend, AI layer and tests. **Do not change a contract without updating every part that depends on it.** Every change bumps the version at the top of this file.
 
 All timestamps are milliseconds since epoch. All IDs are strings.
 
 **Changelog**
+- v1.4 (2026-12-08): §9 streaming variant names the browser client `src/lib/healUiStream.ts` (`streamHealedUi`) and its URL setting `NEXT_PUBLIC_HEAL_UI_STREAM_URL`. No shapes changed.
 - v1.3 (2026-12-07): §9 adds `POST /api/heal-ui/stream`, the same trigger sent as Server-Sent Events (`score`, `progress`, `result`, `error`). The `result` event carries exactly the §9 reply. Progress events hold counts only, never model text. `/api/heal-ui` is unchanged.
 - v1.2 (2026-12-04): §4 `meta` adds `streamed` (the reply was read token by token) and `ttftMs` (time from the request to the first token of the first attempt; `null` when not streamed or served from the cache). Streaming is opt-in (`LLM_STREAMING=true`). The component is still validated and compiled only once the whole reply has arrived, so §5 and §9 are unchanged.
 - v1.1 (2026-11-27): one trigger rule everywhere: `triggerAI` is `score >= 70` in the frontend (`src/lib/scoring.ts`) as well as the backend. The frontend used to also trigger on 3+ rage clicks or a 5 s pause alone, which `/api/heal-ui` then declined. The page sends `/api/heal-ui` the exact payload that was scored, and shows the help panel if a reply has no `ui`. No shapes changed.
@@ -282,6 +283,8 @@ data: {"tokens":1,"chars":24,"elapsedMs":13}
 event: result
 data: {"success":true,"score":85,...,"ui":{"type":"ui.generated",...},"generation":{...}}
 ```
+
+**Browser client:** `streamHealedUi(payload, { onScore, onProgress })` in `src/lib/healUiStream.ts` posts the body (`EventSource` only supports GET), parses the events as they arrive and resolves with the `result` reply, the same object `requestHealedUi` returns. It rejects on a non-2xx status (with the `400` message), on an `error` event and when the stream ends without `result`. URL from `NEXT_PUBLIC_HEAL_UI_STREAM_URL`, default `NEXT_PUBLIC_HEAL_UI_URL` + `/stream`.
 
 ## 10. Insights (frontend → backend, HTTP)
 
