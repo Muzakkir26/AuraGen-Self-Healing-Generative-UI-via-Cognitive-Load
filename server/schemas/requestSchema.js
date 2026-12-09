@@ -6,7 +6,7 @@ const telemetryRequestSchema = z.object({
   pauseTime: z.number().min(0, "pauseTime must be a non-negative number"),
   rageClicks: z.number().int().min(0, "rageClicks must be a non-negative integer"),
   fieldName: z.string().min(1, "fieldName must be a non-empty string"),
-  userInput: z.string().optional().default("")
+  userInput: z.string()
 });
 
 // Returns standardized validation result
