@@ -45,9 +45,9 @@ test("M-03 real schema: Zod rejects negative values, fractional rageClicks, and 
     mouseSpeed: 120, pauseTime: 5, rageClicks: 1.5, fieldName: "annual_income", userInput: ""
   }).valid, false);
 
-  assert.equal(schema.validateTelemetryRequest({
-    mouseSpeed: 120, pauseTime: 5, rageClicks: 4, fieldName: "annual_income"
-  }).valid, false);
+ assert.equal(schema.validateTelemetryRequest({
+  mouseSpeed: 120, pauseTime: 5, rageClicks: 4, userInput: ""
+}).valid, false);
 });
 
 test("M-03 real WebSocket processor: scores valid packet and rejects malformed JSON", (t) => {
