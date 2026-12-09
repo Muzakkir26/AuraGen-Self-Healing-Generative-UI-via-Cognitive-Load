@@ -1,3 +1,4 @@
+
 'use client';
 
 import React, { useState } from 'react';
@@ -18,7 +19,6 @@ import {
   RefreshCw,
   Server,
   Code2,
-  Wifi,
   AlertTriangle,
   MoveHorizontal,
 } from 'lucide-react';
@@ -60,12 +60,10 @@ export function TelemetryMonitorHUD({
   backendUrl,
   onBackendUrlChange,
 }: TelemetryMonitorHUDProps) {
-  // Collapsed by default as requested
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
   const [dockPosition, setDockPosition] = useState<'bottom-right' | 'bottom-left'>('bottom-right');
   const [showJsonInspector, setShowJsonInspector] = useState<boolean>(false);
 
-  // Exact contract payload preview
   const currentPayload: TelemetryPayload = {
     mouseSpeed: Math.round(mouseSpeed),
     pauseTime: Math.round(pauseTime),
@@ -73,14 +71,6 @@ export function TelemetryMonitorHUD({
     fieldName: activeFieldName || '',
     userInput: activeUserInput || '',
   };
-
-  const getScoreStatus = (score: number) => {
-    if (score >= 70) return { label: 'High Friction', variant: 'danger' as const };
-    if (score >= 40) return { label: 'Hesitation', variant: 'warning' as const };
-    return { label: 'Normal Flow', variant: 'success' as const };
-  };
-
-  const status = getScoreStatus(cognitiveScore);
 
   const getConnectionBadge = (conn: ConnectionStatus) => {
     switch (conn) {
@@ -104,7 +94,6 @@ export function TelemetryMonitorHUD({
         dockPosition === 'bottom-right' ? 'right-4' : 'left-4'
       }`}
     >
-      {/* HUD Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
         <div className="flex items-center gap-2.5">
           <div className="relative flex items-center justify-center w-7 h-7 rounded-lg bg-blue-500/10 text-blue-400 border border-blue-500/30">
@@ -126,7 +115,6 @@ export function TelemetryMonitorHUD({
         </div>
 
         <div className="flex items-center gap-1.5">
-          {/* Docking Toggle (Bottom-Right <-> Bottom-Left) */}
           <button
             onClick={() =>
               setDockPosition((prev) => (prev === 'bottom-right' ? 'bottom-left' : 'bottom-right'))
@@ -137,7 +125,6 @@ export function TelemetryMonitorHUD({
             <MoveHorizontal className="w-3.5 h-3.5" />
           </button>
 
-          {/* Expand / Collapse Toggle */}
           <button
             onClick={() => setIsExpanded(!isExpanded)}
             className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
@@ -150,7 +137,6 @@ export function TelemetryMonitorHUD({
 
       {isExpanded && (
         <div className="p-4 space-y-3.5 text-xs">
-          {/* Connection Error Message */}
           {connectionError && (
             <div className="rounded-lg bg-amber-950/50 border border-amber-500/40 p-2.5 text-[11px] text-amber-200 flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
@@ -161,7 +147,6 @@ export function TelemetryMonitorHUD({
             </div>
           )}
 
-          {/* Cognitive Load Score Meter */}
           <div className="p-3 rounded-xl bg-slate-800/60 border border-slate-700/60 space-y-2">
             <div className="flex items-center justify-between">
               <span className="font-medium text-slate-300 flex items-center gap-1.5">
@@ -181,9 +166,7 @@ export function TelemetryMonitorHUD({
             </div>
           </div>
 
-          {/* Real-time Telemetry Metrics Grid */}
           <div className="grid grid-cols-3 gap-2">
-            {/* Mouse Speed */}
             <div className="p-2.5 rounded-lg bg-slate-800/40 border border-slate-800 space-y-1">
               <div className="flex items-center gap-1 text-[11px] text-slate-400">
                 <MousePointer className="w-3 h-3 text-cyan-400" />
@@ -194,7 +177,6 @@ export function TelemetryMonitorHUD({
               </p>
             </div>
 
-            {/* Field Pause Time */}
             <div className="p-2.5 rounded-lg bg-slate-800/40 border border-slate-800 space-y-1">
               <div className="flex items-center gap-1 text-[11px] text-slate-400">
                 <Clock className="w-3 h-3 text-amber-400" />
@@ -205,7 +187,6 @@ export function TelemetryMonitorHUD({
               </p>
             </div>
 
-            {/* Rage Clicks */}
             <div className="p-2.5 rounded-lg bg-slate-800/40 border border-slate-800 space-y-1">
               <div className="flex items-center gap-1 text-[11px] text-slate-400">
                 <Flame className="w-3 h-3 text-rose-400" />
@@ -217,7 +198,6 @@ export function TelemetryMonitorHUD({
             </div>
           </div>
 
-          {/* Active Target Field Info */}
           <div className="px-3 py-2 rounded-lg bg-slate-800/30 border border-slate-800/80 flex items-center justify-between text-[11px]">
             <span className="text-slate-400">Focused Field:</span>
             <code className="text-cyan-300 font-mono font-medium">
@@ -225,7 +205,6 @@ export function TelemetryMonitorHUD({
             </code>
           </div>
 
-          {/* Simulation & Test Controls - Using isSimulating (no permanent button hang!) */}
           <div className="space-y-1.5 pt-1 border-t border-slate-800">
             <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400">
               Contract Testing & Simulations
@@ -254,7 +233,6 @@ export function TelemetryMonitorHUD({
             </div>
           </div>
 
-          {/* Backend Contract JSON Inspector Toggle */}
           <div className="pt-1">
             <button
               onClick={() => setShowJsonInspector(!showJsonInspector)}
@@ -291,7 +269,6 @@ export function TelemetryMonitorHUD({
             )}
           </div>
 
-          {/* Backend Target Settings & Reset */}
           <div className="flex items-center justify-between pt-2 border-t border-slate-800 text-[11px]">
             <div className="flex items-center gap-1 text-slate-400">
               <Server className="w-3 h-3 text-slate-500" />

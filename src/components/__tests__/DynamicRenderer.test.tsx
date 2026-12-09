@@ -1,9 +1,9 @@
+
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { DynamicRenderer, sanitizeUiSchema } from '../DynamicRenderer';
 import type { UiMessage } from '@/lib/healUi';
-// Real /api/heal-ui reply from the backend in mock mode (field annual_income, score 85).
 import reply from './fixtures/healUiReply.json';
 
 const generated = reply.ui as UiMessage;
@@ -70,37 +70,48 @@ describe('DynamicRenderer (AI-generated UI, streaming progress, and safe fallbac
 
   test('generated code cannot reach browser globals', () => {
     const probe: UiMessage = {
-      ...(generated as any),
+      ...generated,
       componentId: 'gen_probe',
       compiled:
         'return function P() { return React.createElement("p", null, String(typeof window) + "/" + String(typeof fetch)); };',
     };
+
     render(<DynamicRenderer ui={probe} />);
     expect(screen.getByText('undefined/undefined')).toBeInTheDocument();
   });
 
   test('shows safe fallback screen when ui.fallback, load error, or render crash occurs', async () => {
     const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
     try {
       const { rerender } = render(
         <DynamicRenderer
           ui={{ type: 'ui.fallback', sessionId: 's1', targetFieldId: 'tax_id', reason: 'cooldown' }}
         />
       );
+
       expect(screen.getByTestId('heal-fallback')).toHaveTextContent('cooldown');
 
-      const broken: UiMessage = { ...(generated as any), componentId: 'gen_broken', compiled: 'return 42;' };
+      const broken: UiMessage = {
+        ...generated,
+        componentId: 'gen_broken',
+        compiled: 'return 42;',
+      };
+
       rerender(<DynamicRenderer ui={broken} />);
+
       await waitFor(() => {
         expect(screen.getByTestId('heal-fallback')).toHaveTextContent('load-error');
       });
 
       const throwing: UiMessage = {
-        ...(generated as any),
+        ...generated,
         componentId: 'gen_throw',
         compiled: 'return function Broken() { return React.createElement(Missing); };',
       };
+
       rerender(<DynamicRenderer ui={throwing} />);
+
       await waitFor(() => {
         expect(screen.getByTestId('heal-fallback')).toHaveTextContent('render-error');
       });
@@ -117,10 +128,12 @@ describe('DynamicRenderer (AI-generated UI, streaming progress, and safe fallbac
       example: '47-1829304',
       dangerouslySetInnerHTML: { __html: '<img src=x>' },
     });
+
     expect(sanitized).not.toBeNull();
     expect((sanitized as unknown as Record<string, unknown>).dangerouslySetInnerHTML).toBeUndefined();
 
     const onFillExample = jest.fn();
+
     render(
       <DynamicRenderer
         schema={{ type: 'invalid_node' }}
@@ -136,14 +149,17 @@ describe('DynamicRenderer (AI-generated UI, streaming progress, and safe fallbac
 
     fireEvent.click(screen.getByRole('button', { name: /next/i }));
     const input = await screen.findByLabelText(/enter or review value/i);
+
     expect(input).toHaveValue('47-18');
     fireEvent.click(screen.getByRole('button', { name: /use sample/i }));
     fireEvent.click(screen.getByRole('button', { name: /apply & return/i }));
+
     expect(onFillExample).toHaveBeenCalledWith('tax_id', '47-1829304');
   });
 
   test('honors prefers-reduced-motion during animated UI transitions', async () => {
     const originalMatchMedia = window.matchMedia;
+
     window.matchMedia = jest.fn().mockImplementation((query: string) => ({
       matches: query === '(prefers-reduced-motion: reduce)',
       media: query,
@@ -164,6 +180,7 @@ describe('DynamicRenderer (AI-generated UI, streaming progress, and safe fallbac
           ui={{ type: 'ui.fallback', sessionId: 's1', targetFieldId: 'annual_income', reason: 'error' }}
         />
       );
+
       const fallback = await screen.findByTestId('heal-fallback');
       expect(fallback).toHaveTextContent('error');
     } finally {
