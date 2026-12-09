@@ -13,7 +13,7 @@
     "server": "node server/index.js",
     "ai:install": "npm --prefix ai install",
     "test:ai": "npm --prefix ai test",
-    "test:server": "node --test \"server/test/*.test.js\"",
+    "test:server": "node --test server/test/*.test.js",
     "test:all": "npm run test:ai && npm run test:server && npm test",
     "audit:ai": "npm --prefix ai run audit",
     "demo:heal-ui": "node scripts/demo-heal-ui.js",
