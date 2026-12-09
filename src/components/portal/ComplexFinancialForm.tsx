@@ -324,7 +324,7 @@ export function ComplexFinancialForm({
     }
   };
 
-  // Merge values from external appliedValues prop.
+  // Merge values from external appliedValues prop (e.g. AI-generated wizard completion).
   useEffect(() => {
     if (!appliedValues) return;
     setFormData((prev) => {
@@ -343,6 +343,14 @@ export function ComplexFinancialForm({
       }
       return next;
     });
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      for (const key of Object.keys(appliedValues)) {
+        delete next[key];
+      }
+      return next;
+    });
+    setHelpDismissed(true);
   }, [appliedValues]);
 
   // Apply example triggered externally (e.g. from DynamicRenderer).

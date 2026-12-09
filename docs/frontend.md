@@ -3,9 +3,9 @@
 ## 🎯 Milestones (Member 2 — Frontend & UI)
 
 - **Week 1**: Custom React telemetry hook (`useCognitiveTelemetry.ts`), WebSocket streaming + HTTP fallback, field-level hesitation, mouse velocity & rage-click decay, and debug HUD.
-- **Week 2**: Safe schema-driven `DynamicRenderer.tsx`, approved components, and `/api/heal-ui` integration.
-- **Week 3**: Score-spike validation (`useCognitiveTelemetry.test.tsx`, `scripts/validate-score-spike.js`, `docs/evidence/`) + live `CognitiveLoadPanel.tsx` 60-second SVG chart, W3 Confusion Demo, and timeline export.
-- **Week 4**: Framer Motion morphing transitions (`AnimatePresence` + `MotionConfig reducedMotion="user"`, < 300ms), inline self-healing help box (`fieldHelp.ts`), static 2-step fallback wizard, Error Boundary, live form validation (`fieldValidation.ts`), and typed-data preservation.
+- **Week 2**: `DynamicRenderer.tsx` (`ui.generated` via `ai/runtime/loadComponent.js` + `approvedScope`), and `/api/heal-ui` integration.
+- **Week 3**: Score-spike validation (`useCognitiveTelemetry.test.tsx`, `scripts/validate-score-spike.js`, `docs/evidence/`) + live `CognitiveLoadPanel.tsx` 60-second SVG chart, W3 Confusion Demo, timeline export, AI-generated UI rendering on the page, and smooth Framer Motion entrance animations.
+- **Week 4**: SSE streaming progress bar while the AI writes the UI (`requestHealedUiStream` in `src/lib/healUi.ts` + `PendingPanel`), Framer Motion morphing transitions (`AnimatePresence` + `MotionConfig reducedMotion="user"`, < 300ms), inline self-healing help box (`fieldHelp.ts`), static 2-step fallback wizard, Error Boundary (`FallbackPanel`), live form validation (`fieldValidation.ts`), and typed-data preservation.
 
 ---
 
