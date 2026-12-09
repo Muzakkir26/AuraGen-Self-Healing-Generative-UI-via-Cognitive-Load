@@ -1,4 +1,3 @@
-
 {
   "name": "auragen-self-healing-generative-ui-via-cognitive-load",
   "version": "1.0.0",
@@ -16,7 +15,9 @@
     "test:server": "node --test server/test/*.test.js",
     "test:all": "npm run test:ai && npm run test:server && npm test",
     "audit:ai": "npm --prefix ai run audit",
-    "demo:heal-ui": "node scripts/demo-heal-ui.js"
+    "demo:heal-ui": "node scripts/demo-heal-ui.js",
+    "test": "jest --runInBand",
+    "validate:score-spike": "node scripts/validate-score-spike.js"
   },
   "dependencies": {
     "@babel/parser": "^8.1.3",
