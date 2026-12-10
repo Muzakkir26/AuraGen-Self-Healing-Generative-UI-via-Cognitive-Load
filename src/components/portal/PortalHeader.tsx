@@ -37,24 +37,21 @@ export function PortalHeader({ isDebug = false, connectionStatus = 'connected' }
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 truncate">
-                AuraGen <span className="font-semibold text-slate-400">/</span> <span className="text-slate-600">Finance Portal</span>
+                AuraGen <span className="font-semibold text-slate-500">/</span> <span className="text-slate-700">Finance Portal</span>
               </h1>
-              <span className="hidden sm:inline-block px-2 py-1 rounded-full text-[9px] font-extrabold tracking-wider bg-violet-50 text-violet-700 border border-violet-100 uppercase">
-                Demo
-              </span>
             </div>
-            <p className="text-[11px] sm:text-xs text-slate-500 flex items-center gap-1.5 truncate">
+            <p className="text-[11px] sm:text-xs text-slate-600 flex items-center gap-1.5 truncate">
               <span>Adaptive experience</span>
-              <span className="text-slate-300">•</span>
-              <span className="text-indigo-600 font-semibold">Cognitive-aware workflow</span>
+              <span className="text-slate-400">•</span>
+              <span className="text-indigo-700 font-semibold">Cognitive-aware workflow</span>
             </p>
           </div>
         </div>
 
         {/* Right: Demo & (Debug-only) Status Badges */}
         <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
-          <div className="hidden md:flex items-center gap-2 text-xs text-slate-600 bg-white/80 px-3.5 py-2 rounded-xl border border-slate-200/80 shadow-sm">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" />
+          <div className="hidden sm:flex items-center gap-2 text-xs font-medium text-slate-700 bg-white px-3.5 py-1.5 rounded-xl border border-slate-200 shadow-sm">
+            <ShieldCheck className="w-4 h-4 text-emerald-600" aria-hidden="true" />
             <span>Demo environment</span>
           </div>
 

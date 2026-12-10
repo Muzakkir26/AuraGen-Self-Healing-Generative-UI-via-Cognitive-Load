@@ -26,6 +26,7 @@ import {
 
 export default function AuraGenPortalPage() {
   const [isDebug, setIsDebug] = useState<boolean>(false);
+  const [isHudExpanded, setIsHudExpanded] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<'portal' | 'contract'>('portal');
   const [backendUrl, setBackendUrl] = useState<string>('/api/telemetry');
   const [stuckField, setStuckField] = useState<string>('');
@@ -51,13 +52,13 @@ export default function AuraGenPortalPage() {
   // Score that caused the trigger (the live score keeps moving and decays afterwards).
   const [triggerScore, setTriggerScore] = useState<number | null>(null);
 
-  // Check URL query param ?debug=true or NEXT_PUBLIC_SHOW_DEBUG=true
+  // Check URL query param ?debug=true or NEXT_PUBLIC_SHOW_DEBUG=true (defaults to false)
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const searchParams = new URLSearchParams(window.location.search);
-      const isDebugQuery = searchParams.get('debug') === 'true';
+      const debugParam = searchParams.get('debug');
       const isDebugEnv = process.env.NEXT_PUBLIC_SHOW_DEBUG === 'true';
-      setIsDebug(isDebugQuery || isDebugEnv);
+      setIsDebug(debugParam === 'false' ? false : debugParam === 'true' || isDebugEnv);
     }
   }, []);
 
@@ -329,7 +330,11 @@ export default function AuraGenPortalPage() {
       )}
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-5 md:py-8 space-y-4">
+      <main
+        className={`flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-5 md:pt-8 space-y-4 ${
+          isDebug ? (isHudExpanded ? 'pb-[28rem] sm:pb-[25rem]' : 'pb-24 sm:pb-28') : 'pb-10'
+        }`}
+      >
         {(!isDebug || activeTab === 'portal') && (
           <>
             <CognitiveLoadPanel
@@ -414,7 +419,7 @@ export default function AuraGenPortalPage() {
               </p>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-                <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4 space-y-2">
+                <div className="min-w-0 rounded-xl border border-blue-200 bg-blue-50/40 p-4 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-blue-900 uppercase tracking-wide">
                       Outgoing Telemetry (Frontend → Backend)
@@ -437,7 +442,7 @@ export default function AuraGenPortalPage() {
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-2">
+                <div className="min-w-0 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-emerald-900 uppercase tracking-wide">
                       Incoming Evaluation (Backend → Frontend)
@@ -493,25 +498,28 @@ export default function AuraGenPortalPage() {
         )}
       </main>
 
-      {/* Floating Real-time Telemetry Monitor HUD (collapsed pill by default, click to expand) */}
-      <TelemetryMonitorHUD
-        mouseSpeed={mouseSpeed}
-        pauseTime={pauseTime}
-        rageClicks={rageClicks}
-        activeFieldName={activeFieldName}
-        activeUserInput={activeUserInput}
-        cognitiveScore={effectiveScore}
-        isSimulating={isSimulating}
-        isTriggered={isTriggered}
-        connectionStatus={connectionStatus}
-        connectionError={connectionError}
-        lastResponse={lastResponse}
-        lastResponseTime={lastResponseTime}
-        onSimulate={simulateFrictionScenario}
-        onReset={closeHealPanel}
-        backendUrl={backendUrl}
-        onBackendUrlChange={setBackendUrl}
-      />
+      {/* DEBUG-ONLY: Floating Real-time Telemetry Monitor HUD */}
+      {isDebug && (
+        <TelemetryMonitorHUD
+          mouseSpeed={mouseSpeed}
+          pauseTime={pauseTime}
+          rageClicks={rageClicks}
+          activeFieldName={activeFieldName}
+          activeUserInput={activeUserInput}
+          cognitiveScore={effectiveScore}
+          isSimulating={isSimulating}
+          isTriggered={isTriggered}
+          connectionStatus={connectionStatus}
+          connectionError={connectionError}
+          lastResponse={lastResponse}
+          lastResponseTime={lastResponseTime}
+          onSimulate={simulateFrictionScenario}
+          onReset={closeHealPanel}
+          backendUrl={backendUrl}
+          onBackendUrlChange={setBackendUrl}
+          onExpandedChange={setIsHudExpanded}
+        />
+      )}
     </div>
   );
 }

@@ -146,7 +146,7 @@ export function useCognitiveTelemetry(options: UseCognitiveTelemetryOptions = {}
           if (isUnmounted) return;
           wsConnectedRef.current = false;
           setConnectionStatus('http-fallback');
-          setConnectionError(`WebSocket unreachable at ${webSocketUrl}. Active HTTP fallback stream.`);
+          setConnectionError('Live stream offline - using HTTP fallback');
         };
 
         socket.onclose = () => {
@@ -160,7 +160,7 @@ export function useCognitiveTelemetry(options: UseCognitiveTelemetryOptions = {}
       } catch {
         wsConnectedRef.current = false;
         setConnectionStatus('http-fallback');
-        setConnectionError('WebSocket initialization failed. Using HTTP fallback.');
+        setConnectionError('Live stream offline - using HTTP fallback');
       }
     };
 
@@ -228,10 +228,9 @@ export function useCognitiveTelemetry(options: UseCognitiveTelemetryOptions = {}
         setConnectionStatus((prev) => (prev === 'connected' ? 'connected' : 'http-fallback'));
         setConnectionError(null);
         return data;
-      } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : 'Connection failed';
+      } catch {
         setConnectionStatus('offline');
-        setConnectionError(`Telemetry backend unreachable (${message}). Verify backend at ${backendUrl}.`);
+        setConnectionError('Telemetry offline - tracking locally');
         return null;
       } finally {
         if (!options.isSimulation) {
@@ -327,7 +326,7 @@ export function useCognitiveTelemetry(options: UseCognitiveTelemetryOptions = {}
 
   useEffect(() => {
     const hesitationInterval = setInterval(() => {
-      if (Date.now() - lastSimulationAtRef.current < 3000) return;
+      if (Date.now() - lastSimulationAtRef.current < 10000) return;
 
       if (isFocusedRef.current && lastFieldActionTimeRef.current !== null) {
         const elapsedSeconds = Math.floor((Date.now() - lastFieldActionTimeRef.current) / 1000);
@@ -369,6 +368,7 @@ export function useCognitiveTelemetry(options: UseCognitiveTelemetryOptions = {}
   }, [mouseSpeed, rageClicks, frictionThreshold, sendTelemetry]);
 
   const handleFieldFocus = useCallback((fieldName: string, currentValue: string = '') => {
+    lastSimulationAtRef.current = 0;
     isFocusedRef.current = true;
     lastFieldActionTimeRef.current = Date.now();
     setActiveFieldName(fieldName);
@@ -377,6 +377,7 @@ export function useCognitiveTelemetry(options: UseCognitiveTelemetryOptions = {}
   }, []);
 
   const handleFieldChange = useCallback((fieldName: string, value: string) => {
+    lastSimulationAtRef.current = 0;
     isFocusedRef.current = true;
     lastFieldActionTimeRef.current = Date.now();
     setActiveFieldName(fieldName);
@@ -434,8 +435,8 @@ export function useCognitiveTelemetry(options: UseCognitiveTelemetryOptions = {}
           };
         } else {
           simPayload = {
-            mouseSpeed: 320,
-            pauseTime: 2,
+            mouseSpeed: 360,
+            pauseTime: 3,
             rageClicks: 5,
             fieldName: activeFieldRef.current || 'annual_income',
             userInput: activeInputRef.current || '50000',

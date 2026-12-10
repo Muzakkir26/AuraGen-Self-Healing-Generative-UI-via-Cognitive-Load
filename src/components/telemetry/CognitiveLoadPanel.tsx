@@ -147,8 +147,8 @@ export function CognitiveLoadPanel({
   // Normal mode: small, friendly indicator with zero technical numbers.
   if (!isDebug) {
     return (
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white/90 px-3.5 py-2.5 shadow-2xs">
-        <div className="flex items-center gap-2 text-xs text-slate-600" aria-live="polite">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm">
+        <div className="flex items-center gap-2 text-xs text-slate-700" aria-live="polite">
           <HelpCircle className="h-4 w-4 flex-shrink-0 text-indigo-600" />
           <span>
             {isTriggered
@@ -160,7 +160,7 @@ export function CognitiveLoadPanel({
           <button
             type="button"
             onClick={onRequestHelp}
-            className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1"
           >
             Need help?
           </button>
@@ -230,8 +230,11 @@ export function CognitiveLoadPanel({
         </div>
       </div>
 
-      {/* Friendly Connection Notice when Reconnecting / Offline */}
-      {(connectionStatus === 'offline' || connectionStatus === 'reconnecting' || connectionError) && (
+      {/* Friendly Connection Notice when Reconnecting / Offline / Fallback */}
+      {(connectionStatus === 'offline' ||
+        connectionStatus === 'reconnecting' ||
+        connectionStatus === 'http-fallback' ||
+        connectionError) && (
         <div
           role="status"
           className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
@@ -239,8 +242,8 @@ export function CognitiveLoadPanel({
           <AlertTriangle className="h-4 w-4 flex-shrink-0 text-amber-600 mt-0.5" />
           <span>
             {connectionStatus === 'offline'
-              ? 'Backend telemetry service is currently offline. Local tracking remains active.'
-              : connectionError || 'Connecting to live telemetry stream...'}
+              ? 'Telemetry offline - tracking locally'
+              : 'Live stream offline - using HTTP fallback'}
           </span>
         </div>
       )}
@@ -262,8 +265,8 @@ export function CognitiveLoadPanel({
 
           <ProgressBar value={clampedScore} colorScheme="auto" size="md" showValueText={false} />
 
-          <p className="text-[11px] leading-relaxed text-slate-500">
-            Scoring rule: mouseSpeed &gt; 100 adds 30, pauseTime &gt; 4 adds 40, rageClicks &gt;= 3 adds 30, trigger at 70 or above.
+          <p className="text-[11px] leading-relaxed text-slate-600">
+            Scoring rule: mouseSpeed &gt; 100 adds 30, pauseTime &gt; 4 adds 40, rageClicks &gt;= 3 adds 30, AI trigger at 70 or above.
           </p>
         </div>
 

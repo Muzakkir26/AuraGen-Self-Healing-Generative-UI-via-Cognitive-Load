@@ -22,11 +22,11 @@ export function ProgressBar({
 }: ProgressBarProps) {
   const percentage = Math.min(100, Math.max(0, Math.round((value / max) * 100)));
 
-  // Automatic color based on cognitive friction thresholds
+  // Automatic color based on cognitive friction thresholds: green < 40, amber 40-69, red 70+
   const getAutoColor = (pct: number) => {
     if (pct < 40) return 'bg-emerald-500';
     if (pct < 70) return 'bg-amber-500';
-    return 'bg-rose-500';
+    return 'bg-red-500';
   };
 
   const colorClasses = {
@@ -34,7 +34,7 @@ export function ProgressBar({
     blue: 'bg-blue-600',
     emerald: 'bg-emerald-500',
     amber: 'bg-amber-500',
-    rose: 'bg-rose-500',
+    rose: 'bg-red-500',
   };
 
   const heights = {
@@ -52,7 +52,7 @@ export function ProgressBar({
             <span
               className={clsx(
                 'font-mono font-semibold',
-                percentage >= 70 ? 'text-rose-600' : percentage >= 40 ? 'text-amber-600' : 'text-emerald-600'
+                percentage >= 70 ? 'text-red-600' : percentage >= 40 ? 'text-amber-700' : 'text-emerald-700'
               )}
             >
               {percentage}%

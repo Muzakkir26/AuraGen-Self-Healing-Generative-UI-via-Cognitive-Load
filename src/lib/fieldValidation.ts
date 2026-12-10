@@ -28,9 +28,37 @@ export const INITIAL_FORM_DATA: FinanceTaxFormData = {
   covenant_compliance: false,
 };
 
+export const REQUIRED_USER_FIELDS: FinanceTaxFieldKey[] = [
+  'tax_id',
+  'fiscal_period',
+  'naics_code',
+  'accounting_method',
+  'annual_income',
+  'deductible_expenses',
+  'interest_disallowance',
+  'effective_tax_rate',
+  'ptin_code',
+  'covenant_compliance',
+];
+
+export function stripNumericFormatting(raw: string): string {
+  return raw.replace(/,/g, '');
+}
+
+export function formatDollarDisplay(raw: string): string {
+  const clean = stripNumericFormatting(raw).trim();
+  if (!clean) return '';
+  const match = /^(-?)(\d+)(\.\d*)?$/.exec(clean);
+  if (!match) return raw;
+  const [, sign, intPart, decPart = ''] = match;
+  const formattedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return `${sign}${formattedInt}${decPart}`;
+}
+
 export function parseFiniteNumber(raw: string): number | null {
-  if (!raw.trim()) return null;
-  const num = Number(raw);
+  const clean = stripNumericFormatting(raw).trim();
+  if (!clean || !/^-?\d+(\.\d+)?$/.test(clean)) return null;
+  const num = Number(clean);
   return Number.isFinite(num) ? num : null;
 }
 

@@ -53,8 +53,9 @@ export const FIELD_HELP: Record<FormFieldId, FieldHelpEntry> = {
     field: 'annual_income',
     title: 'Gross Annual Taxable Revenue',
     explanation:
-      'Enter your total yearly business revenue before subtracting expenses, as a positive number without commas or $ signs.',
+      'Enter your total yearly business revenue before subtracting expenses as a positive dollar amount (for example, 50,000).',
     example: '50000',
+    exampleLabel: '50,000',
   },
   deductible_expenses: {
     field: 'deductible_expenses',
@@ -62,6 +63,7 @@ export const FIELD_HELP: Record<FormFieldId, FieldHelpEntry> = {
     explanation:
       'Enter allowable operating expenses and depreciation. This amount must be $0 or more and cannot exceed gross annual revenue.',
     example: '12500',
+    exampleLabel: '12,500',
   },
   interest_disallowance: {
     field: 'interest_disallowance',
@@ -81,8 +83,9 @@ export const FIELD_HELP: Record<FormFieldId, FieldHelpEntry> = {
     field: 'net_tax_liability',
     title: 'Reconciled Net Tax Liability',
     explanation:
-      'Calculated automatically as (Revenue − Deductions + Add-Back) × Tax Rate %. Make sure your revenue, deductions, and rate are filled in first.',
+      'Read-only and calculated automatically as (Revenue − Deductions + Add-Back) × Tax Rate %. Fill in revenue, deductions, add-back, and rate first.',
     example: '8062.50',
+    exampleLabel: '8,062.50',
   },
   ptin_code: {
     field: 'ptin_code',
