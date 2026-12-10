@@ -1,10 +1,11 @@
-# AuraGen Interface Contracts — v1.4
+# AuraGen Interface Contracts — v1.5
 
 These are the shared message formats between the frontend, backend, AI layer and tests. **Do not change a contract without updating every part that depends on it.** Every change bumps the version at the top of this file.
 
 All timestamps are milliseconds since epoch. All IDs are strings.
 
 **Changelog**
+- v1.5 (2026-12-10): §9 streaming variant adds the React layer: `useHealUiStream` (phases `idle → scoring → generating → done | error`, latest request wins) and `HealProgressPanel`. No shapes changed.
 - v1.4 (2026-12-08): §9 streaming variant names the browser client `src/lib/healUiStream.ts` (`streamHealedUi`) and its URL setting `NEXT_PUBLIC_HEAL_UI_STREAM_URL`. No shapes changed.
 - v1.3 (2026-12-07): §9 adds `POST /api/heal-ui/stream`, the same trigger sent as Server-Sent Events (`score`, `progress`, `result`, `error`). The `result` event carries exactly the §9 reply. Progress events hold counts only, never model text. `/api/heal-ui` is unchanged.
 - v1.2 (2026-12-04): §4 `meta` adds `streamed` (the reply was read token by token) and `ttftMs` (time from the request to the first token of the first attempt; `null` when not streamed or served from the cache). Streaming is opt-in (`LLM_STREAMING=true`). The component is still validated and compiled only once the whole reply has arrived, so §5 and §9 are unchanged.
@@ -285,6 +286,8 @@ data: {"success":true,"score":85,...,"ui":{"type":"ui.generated",...},"generatio
 ```
 
 **Browser client:** `streamHealedUi(payload, { onScore, onProgress })` in `src/lib/healUiStream.ts` posts the body (`EventSource` only supports GET), parses the events as they arrive and resolves with the `result` reply, the same object `requestHealedUi` returns. It rejects on a non-2xx status (with the `400` message), on an `error` event and when the stream ends without `result`. URL from `NEXT_PUBLIC_HEAL_UI_STREAM_URL`, default `NEXT_PUBLIC_HEAL_UI_URL` + `/stream`.
+
+**React hook:** `useHealUiStream()` in `src/hooks/useHealUiStream.ts` returns `{ state, start, reset }`. `state.phase` goes `scoring` (request sent) → `generating` (a `score` event with `triggerAI: true`, or any `progress` event) → `done` (`state.reply` is the §9 reply) or `error` (`state.error` is the message). A calm score stays in `scoring` until the reply. A new `start` aborts the previous request and ignores its late events; `reset` and unmount abort too. `start` resolves with the reply, or `null` on failure or when replaced. `HealProgressPanel` (`src/components/HealProgressPanel.tsx`) renders that state as an `aria-live` status: tokens written and seconds elapsed while generating, then ready, fallback reason or error with a retry button. It shows a count, not a percentage, because the reply length is unknown.
 
 ## 10. Insights (frontend → backend, HTTP)
 
