@@ -1,3 +1,4 @@
+
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
@@ -35,30 +36,36 @@ describe('ComplexFinancialForm live validation, auto-compute, and self-healing h
     fireEvent.change(screen.getByLabelText(/Statutory Tax Quarter/i, { selector: 'input' }), {
       target: { value: '2026-Q4' },
     });
+
     fireEvent.change(screen.getByLabelText(/Principal Business Activity Code/i, { selector: 'input' }), {
       target: { value: '541511' },
     });
+
     fireEvent.change(screen.getByLabelText(/Gross Annual Taxable Revenue/i, { selector: 'input' }), {
       target: { value: '50000' },
     });
+
     fireEvent.change(screen.getByLabelText(/MACRS Depreciation Deductions/i, { selector: 'input' }), {
       target: { value: '12500' },
     });
+
     fireEvent.change(screen.getByLabelText(/Disallowed Business Interest/i, { selector: 'input' }), {
       target: { value: '2500' },
     });
+
     fireEvent.change(screen.getByLabelText(/Blended Statutory & Apportioned Tax Rate/i, { selector: 'input' }), {
       target: { value: '20' },
     });
 
     // (50000 - 12500 + 2500) * 20% = 8000.00
     expect(screen.getByLabelText(/Reconciled Net Tax Liability Payable/i, { selector: 'input' })).toHaveValue(
-      '8000.00'
+      '8,000.00'
     );
 
     fireEvent.change(screen.getByLabelText(/Preparer Tax Identification Number/i, { selector: 'input' }), {
       target: { value: 'P01928374' },
     });
+
     fireEvent.change(screen.getByLabelText(/Statutory Tax Accounting Basis/i, { selector: 'select' }), {
       target: { value: 'Accrual (IRC §451(b) AFS Conformity)' },
     });
@@ -70,6 +77,7 @@ describe('ComplexFinancialForm live validation, auto-compute, and self-healing h
 
   test('shows animated help box next to stuck field, fills example, and closes when score drops', async () => {
     const onReset = jest.fn();
+
     const { rerender } = render(
       <ComplexFinancialForm
         {...baseProps}
@@ -97,6 +105,7 @@ describe('ComplexFinancialForm live validation, auto-compute, and self-healing h
         cognitiveScore={80}
       />
     );
+
     expect(await screen.findByTestId('inline-help-naics_code')).toBeInTheDocument();
 
     rerender(
@@ -108,6 +117,7 @@ describe('ComplexFinancialForm live validation, auto-compute, and self-healing h
         cognitiveScore={35}
       />
     );
+
     await waitFor(() => {
       expect(screen.queryByTestId('inline-help-naics_code')).not.toBeInTheDocument();
     });
@@ -115,6 +125,7 @@ describe('ComplexFinancialForm live validation, auto-compute, and self-healing h
 
   test('morphs between static form and step-by-step wizard while preserving all typed form inputs', async () => {
     const onOpenWizardMode = jest.fn();
+
     const { rerender } = render(
       <ComplexFinancialForm {...baseProps} onOpenWizardMode={onOpenWizardMode} />
     );
@@ -134,6 +145,7 @@ describe('ComplexFinancialForm live validation, auto-compute, and self-healing h
     );
 
     expect(await screen.findByTestId('morphed-wizard')).toBeInTheDocument();
+
     await waitFor(() => {
       expect(screen.queryByLabelText(/Federal EIN/i, { selector: 'input' })).not.toBeInTheDocument();
     });
@@ -148,6 +160,9 @@ describe('ComplexFinancialForm live validation, auto-compute, and self-healing h
     );
 
     expect(await screen.findByLabelText(/Federal EIN/i, { selector: 'input' })).toHaveValue('47-1829304');
-    expect(screen.getByLabelText(/Gross Annual Taxable Revenue/i, { selector: 'input' })).toHaveValue('50000');
+
+    expect(screen.getByLabelText(/Gross Annual Taxable Revenue/i, { selector: 'input' })).toHaveValue(
+      '50,000'
+    );
   });
 });
