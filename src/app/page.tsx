@@ -493,27 +493,25 @@ export default function AuraGenPortalPage() {
         )}
       </main>
 
-      {/* DEBUG-ONLY: Real-time Telemetry Monitor HUD */}
-      {isDebug && (
-        <TelemetryMonitorHUD
-          mouseSpeed={mouseSpeed}
-          pauseTime={pauseTime}
-          rageClicks={rageClicks}
-          activeFieldName={activeFieldName}
-          activeUserInput={activeUserInput}
-          cognitiveScore={effectiveScore}
-          isSimulating={isSimulating}
-          isTriggered={isTriggered}
-          connectionStatus={connectionStatus}
-          connectionError={connectionError}
-          lastResponse={lastResponse}
-          lastResponseTime={lastResponseTime}
-          onSimulate={simulateFrictionScenario}
-          onReset={closeHealPanel}
-          backendUrl={backendUrl}
-          onBackendUrlChange={setBackendUrl}
-        />
-      )}
+      {/* Floating Real-time Telemetry Monitor HUD (collapsed pill by default, click to expand) */}
+      <TelemetryMonitorHUD
+        mouseSpeed={mouseSpeed}
+        pauseTime={pauseTime}
+        rageClicks={rageClicks}
+        activeFieldName={activeFieldName}
+        activeUserInput={activeUserInput}
+        cognitiveScore={effectiveScore}
+        isSimulating={isSimulating}
+        isTriggered={isTriggered}
+        connectionStatus={connectionStatus}
+        connectionError={connectionError}
+        lastResponse={lastResponse}
+        lastResponseTime={lastResponseTime}
+        onSimulate={simulateFrictionScenario}
+        onReset={closeHealPanel}
+        backendUrl={backendUrl}
+        onBackendUrlChange={setBackendUrl}
+      />
     </div>
   );
 }
