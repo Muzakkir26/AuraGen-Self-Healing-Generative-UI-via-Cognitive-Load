@@ -27,6 +27,43 @@ function inferInputType(fieldName) {
   return "text";
 }
 
+// Masks sensitive Tax ID values while keeping the last 4 digits recognizable
+function maskTaxId(value) {
+  if (typeof value !== "string" || !value) {
+    return "";
+  }
+  const digits = value.replace(/\D/g, "");
+  if (digits.length < 4) {
+    return value;
+  }
+  return `XX-XXX${digits.slice(-4)}`;
+}
+
+// Merges full form context with the active field value so previously typed inputs are preserved
+function buildPreservedContext(context) {
+  const rawField = typeof context.stuckField === "string" ? context.stuckField.replace(/[^a-zA-Z0-9_-]/g, "") : "";
+  const stuckField = rawField || "annual_income";
+  const savedValue = typeof context.savedValue === "string" ? context.savedValue : "";
+  const incomingFormData = context.formData && typeof context.formData === "object" ? context.formData : {};
+
+  const preservedData = { ...incomingFormData };
+  if (savedValue !== "") {
+    preservedData[stuckField] = savedValue;
+  } else if (!(stuckField in preservedData)) {
+    preservedData[stuckField] = "";
+  }
+
+  if (typeof preservedData.tax_id === "string" && preservedData.tax_id) {
+    preservedData.tax_id = maskTaxId(preservedData.tax_id);
+  }
+
+  return {
+    stuckField,
+    savedValue: stuckField === "tax_id" ? maskTaxId(savedValue) : savedValue,
+    preservedData
+  };
+}
+
 // Cancels waiting if the AI provider exceeds the timeout limit (default 2500ms)
 async function withTimeout(promise, timeoutMs = DEFAULT_AI_TIMEOUT_MS) {
   let timerId;
@@ -49,7 +86,6 @@ async function withTimeout(promise, timeoutMs = DEFAULT_AI_TIMEOUT_MS) {
 // Temporary mock generator used until Member 1's LLM pipeline is plugged in
 async function mockAIGenerator(context) {
   const fieldName = context.stuckField || "annual_income";
-  const savedValue = context.savedValue || "";
   const readableTitle = formatFieldTitle(fieldName);
   const inputType = inferInputType(fieldName);
 
@@ -79,24 +115,23 @@ function GuidedWizardStep({ value, onUpdate, onNext }) {
       viewMode: "wizard",
       stepTitle: `Step: ${readableTitle}`,
       suggestedInputType: inputType,
-      preservedData: {
-        [fieldName]: savedValue
-      }
+      preservedData: context.preservedData || { [fieldName]: context.savedValue || "" }
     },
     componentCode: componentCode
   };
 }
 
-// Main AI service wrapper: runs AI provider with timeout protection, validates schema, and runs Babel AST scan
+// Main AI service wrapper: preserves form context, enforces timeout, validates schema, and runs Babel AST scan
 async function generateSimplifiedUI(context, customProvider, timeoutMs = DEFAULT_AI_TIMEOUT_MS) {
   const hasApiKey = Boolean(process.env.AI_API_KEY && process.env.AI_API_KEY !== "your_api_key_goes_here_later");
   const provider = typeof customProvider === "function" ? customProvider : mockAIGenerator;
+  const enrichedContext = buildPreservedContext(context || {});
 
-  console.log(`[AI Service] Generating simplified UI for "${context.stuckField}" (API key configured: ${hasApiKey})`);
+  console.log(`[AI Service] Generating simplified UI for "${enrichedContext.stuckField}" (API key configured: ${hasApiKey})`);
 
   let rawOutput;
   try {
-    rawOutput = await withTimeout(provider(context), timeoutMs);
+    rawOutput = await withTimeout(provider(enrichedContext), timeoutMs);
   } catch (err) {
     return {
       success: false,
@@ -105,7 +140,7 @@ async function generateSimplifiedUI(context, customProvider, timeoutMs = DEFAULT
     };
   }
 
-  // 1. Validate structured UI spec with Zod
+  // 1. Validate structured UI spec with Zod and guarantee preserved form inputs remain intact
   const specCheck = uiHealingSchema.safeParse(rawOutput && rawOutput.uiSpec);
   if (!specCheck.success) {
     return {
@@ -114,6 +149,14 @@ async function generateSimplifiedUI(context, customProvider, timeoutMs = DEFAULT
       error: `AI UI spec validation failed: ${specCheck.error.issues[0].message}`
     };
   }
+
+  const mergedSpec = {
+    ...specCheck.data,
+    preservedData: {
+      ...enrichedContext.preservedData,
+      ...specCheck.data.preservedData
+    }
+  };
 
   // 2. Scan generated React JSX through Babel AST security firewall
   const safetyCheck = validateCodeSafety(rawOutput.componentCode);
@@ -128,13 +171,14 @@ async function generateSimplifiedUI(context, customProvider, timeoutMs = DEFAULT
   return {
     success: true,
     timedOut: false,
-    uiSpec: specCheck.data,
+    uiSpec: mergedSpec,
     componentCode: safetyCheck.code
   };
 }
 
 module.exports = {
   generateSimplifiedUI,
+  buildPreservedContext,
   withTimeout,
   formatFieldTitle,
   inferInputType,
