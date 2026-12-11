@@ -226,11 +226,9 @@ export function TelemetryMonitorHUD({
                   {status.label}
                 </Badge>
               </div>
-              {isExpanded && (
-                <p className="text-[10px] text-slate-300 truncate">
-                  {lastResponseTime ? `Last update: ${lastResponseTime}` : 'Cognitive Friction Tracker'}
-                </p>
-              )}
+              <p className="text-[10px] text-slate-300 truncate">
+                {lastResponseTime ? `Last update: ${lastResponseTime}` : 'Cognitive Friction Tracker'}
+              </p>
             </div>
           </button>
 
@@ -325,7 +323,7 @@ export function TelemetryMonitorHUD({
                       {clampedScore} / 100
                     </span>
                   </div>
-                  <ProgressBar value={clampedScore} colorScheme="auto" size="md" showValueText={false} />
+                  <ProgressBar value={clampedScore} colorScheme="auto" size="md" showValueText={true} />
                   <div className="flex items-center justify-between text-[11px] text-slate-300">
                     <span>Threshold: 70 pts</span>
                     <span>

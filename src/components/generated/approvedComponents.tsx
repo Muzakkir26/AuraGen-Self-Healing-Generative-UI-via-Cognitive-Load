@@ -13,7 +13,7 @@ type Children = { children?: React.ReactNode };
 type FieldBase = { id: string; label: string };
 
 const inputClass =
-  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 ' +
+  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-[#566378] ' +
   'focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200';
 
 function FieldShell({ id, label, help, error, children }: FieldBase & Children & { help?: string; error?: string }) {
@@ -23,7 +23,7 @@ function FieldShell({ id, label, help, error, children }: FieldBase & Children &
         {label}
       </label>
       {children}
-      {help && <p className="text-xs text-slate-500">{help}</p>}
+      {help && <p className="text-xs text-slate-600">{help}</p>}
       {error && (
         <p role="alert" className="text-xs font-medium text-rose-600">
           {error}

@@ -3,10 +3,10 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { DynamicRenderer, sanitizeUiSchema } from '../DynamicRenderer';
-import type { UiMessage } from '@/lib/healUi';
+import type { UiGenerated } from '@/lib/healUi';
 import reply from './fixtures/healUiReply.json';
 
-const generated = reply.ui as UiMessage;
+const generated = reply.ui as UiGenerated;
 
 describe('DynamicRenderer (AI-generated UI, streaming progress, and safe fallback)', () => {
   test('renders the mock placeholder when mock is true', () => {
@@ -69,7 +69,7 @@ describe('DynamicRenderer (AI-generated UI, streaming progress, and safe fallbac
   });
 
   test('generated code cannot reach browser globals', () => {
-    const probe: UiMessage = {
+    const probe: UiGenerated = {
       ...generated,
       componentId: 'gen_probe',
       compiled:
@@ -92,7 +92,7 @@ describe('DynamicRenderer (AI-generated UI, streaming progress, and safe fallbac
 
       expect(screen.getByTestId('heal-fallback')).toHaveTextContent('cooldown');
 
-      const broken: UiMessage = {
+      const broken: UiGenerated = {
         ...generated,
         componentId: 'gen_broken',
         compiled: 'return 42;',
@@ -104,7 +104,7 @@ describe('DynamicRenderer (AI-generated UI, streaming progress, and safe fallbac
         expect(screen.getByTestId('heal-fallback')).toHaveTextContent('load-error');
       });
 
-      const throwing: UiMessage = {
+      const throwing: UiGenerated = {
         ...generated,
         componentId: 'gen_throw',
         compiled: 'return function Broken() { return React.createElement(Missing); };',
