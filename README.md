@@ -177,11 +177,14 @@ cd ..
 
 ### Configure environment variables
 
+Copy `.env.example` to `.env` (backend) and `.env.local` (frontend). `NEXT_PUBLIC_SHOW_DEBUG` defaults to `false`:
+
 ```bash
 cp .env.example .env
+cp .env.example .env.local
 ```
 
-Configure the required values in `.env`. Keep API keys private and do not commit the `.env` file.
+Configure any required values in `.env` / `.env.local`. Keep API keys private and never commit `.env` or `.env.local`.
 
 ### Start the application
 
@@ -189,28 +192,35 @@ Configure the required values in `.env`. Keep API keys private and do not commit
 npm run dev
 ```
 
-Start the backend in a separate terminal (port 3001). `LLM_PROVIDER=mock` needs no API key:
+Start the backend (port 3001) or the local mock WebSocket telemetry server (port 5000) in a separate terminal:
 
 ```bash
+# Option A: Full Express backend + WebSocket server (LLM_PROVIDER=mock needs no API key)
 npm run server
+
+# Option B: Standalone mock WebSocket telemetry server (ws://localhost:5000/ws/telemetry)
+npm run mock:ws
 ```
 
-- **Normal Mode** (`http://localhost:3000`): Displays the compact Finance & Tax form with live inline validation, auto-computed Reconciled Net Tax Liability, a friendly **"Need help?"** indicator (with no technical numbers), and animated self-healing help boxes next to any field where cognitive load reaches 70+.
-- **Debug Mode** (`http://localhost:3000?debug=true`): Displays the full **Live Cognitive Load Panel** (`src/components/telemetry/CognitiveLoadPanel.tsx`) with the color-coded 0–100 score gauge (green < 40, amber 40–69, red 70+), mouse speed, field-level pause time, rage clicks, connection status, AI trigger status, scoring rule summary, an inline SVG chart of the last 60 seconds, a **Run W3 Confusion Demo** button, and an **Export Timeline** JSON download, alongside the dockable Telemetry HUD and Contract Inspector.
+- **Normal Mode** (`http://localhost:3000`, default with `NEXT_PUBLIC_SHOW_DEBUG=false`): Displays the clean header, the friendly **"Need help?"** bar, the single-page Finance & Tax form split into four labelled sections (**Entity Details**, **Revenue & Deductions**, **Tax Computation**, **Declaration**) with a completion progress bar (`X of 10 required fields complete`), read-only locked **Reconciled Net Tax Liability** with calculation breakdown, thousands-formatted dollar fields (`50,000` with numeric underlying values), accessible `?` tooltips (hover, focus, and tap), inline live validation (green checkmarks and red field errors), a clear disabled-submit reason, animated self-healing help boxes (`src/lib/fieldHelp.ts`) next to stuck fields, and the compact collapsed-by-default floating **Telemetry HUD** pill (`src/components/telemetry/TelemetryMonitorHUD.tsx`) at the bottom-right so you can expand live metrics (`mouseSpeed`, `pauseTime`, `rageClicks`, `Cognitive Load Score`, `Focused Field`, `Send Contract Spec`, `Simulate Rage Click`, `Contract Payload & Response`, `Target`, `Reset`) on demand without cluttering the form.
+- **Debug Mode** (`http://localhost:3000?debug=true` or `NEXT_PUBLIC_SHOW_DEBUG=true`): Unlocks the full **Live Cognitive Load Panel** (`src/components/telemetry/CognitiveLoadPanel.tsx`) with 60-second SVG chart, **Run W3 Confusion Demo** / **Export Timeline**, connection diagnostic banners, and the **Backend Contract Inspector** tab alongside the floating **Telemetry HUD**.
 
 ### Frontend Self-Healing & UI Features (Member-02, Weeks 1–4)
 
-- **Live Cognitive Load Panel (`src/components/telemetry/CognitiveLoadPanel.tsx`)**: Streams live metrics from `useCognitiveTelemetry`, shows an inline SVG 60-second score history chart with Week 3 confusion demo + JSON timeline export in debug mode, and falls back to a calm `"Need help?"` indicator in normal mode.
-- **Self-Healing Help Box (`src/lib/fieldHelp.ts` & `src/components/portal/ComplexFinancialForm.tsx`)**: When `isTriggered` is active (`score >= 70`), an animated Framer Motion help box opens next to `stuckField` with a plain-English explanation, example value, **Fill example** button, and **Step-by-Step** wizard trigger. It closes automatically when a valid value is entered or when the score drops below 70.
-- **Live Validation & Auto-Calculation (`src/lib/fieldValidation.ts`)**: Validates EIN (`NN-NNNNNNN`), quarter (`YYYY-Q1`–`Q4`), 6-digit NAICS, revenue > 0, deductions <= revenue, tax rate (`0.01`–`60`, max 2 decimals), PTIN (`P` + 8 digits), accounting basis, and attestation checkbox while typing. Auto-computes Reconciled Net Tax Liability via `(Revenue − Deductions + §163(j) Add-Back) × Rate %` and disables submit until all fields are valid.
-- **AI-Generated UI & Streaming Progress Bar (`src/components/DynamicRenderer.tsx`, `src/lib/healUi.ts`)**: When cognitive load reaches `70+`, `page.tsx` calls `POST /api/heal-ui/stream` (falling back automatically to `POST /api/heal-ui`), displays a live progress bar while the AI writes the component (`PendingPanel` showing SSE token/char progress), smoothly animates in the server-validated AI wizard (`ui.generated` loaded through `ai/runtime/loadComponent.js` with `approvedScope` and preserved typed inputs), and wraps it in an Error Boundary + 2-step **Static Fallback Wizard** (`FallbackPanel`) if loading, generation, or rendering fails. Also supports declarative approved JSON schemas for manual `"Need help?"` guidance.
+- **Sectioned Finance & Tax Form (`src/components/portal/ComplexFinancialForm.tsx`, `src/components/ui/FieldTooltip.tsx`)**: Organized into **Entity Details**, **Revenue & Deductions**, **Tax Computation**, and **Declaration**, with a live `"X of 10 required fields complete"` progress bar, thousands-separated dollar display (`50,000`), locked read-only **Reconciled Net Tax Liability** with formula breakdown, WCAG AA accessible placeholders/hints/tooltips, disabled-submit helper text, and a demo-only confirmation screen on submit.
+- **Live Cognitive Load Panel & Dockable Telemetry HUD (`src/components/telemetry/CognitiveLoadPanel.tsx`, `src/components/telemetry/TelemetryMonitorHUD.tsx`)**: Streams live metrics from `useCognitiveTelemetry`, shows a calm `"Need help?"` indicator in normal mode, and provides full developer diagnostics in debug mode without covering form fields.
+- **Self-Healing Help Box (`src/lib/fieldHelp.ts` & `src/components/portal/ComplexFinancialForm.tsx`)**: When `isTriggered` is active (`score >= 70`), an animated Framer Motion help box (`aria-live="polite"`) opens next to `stuckField` with a plain-English explanation, example value, **Fill example** button, close button, and **Step-by-Step** wizard trigger. It closes automatically when a valid value is entered, when the score drops below 70, or when dismissed.
+- **Live Validation & Auto-Calculation (`src/lib/fieldValidation.ts`)**: Validates EIN (`NN-NNNNNNN`), quarter (`YYYY-Q1`–`Q4`), 6-digit NAICS, revenue > 0, deductions <= revenue, tax rate (`0.01`–`60`, max 2 decimals), PTIN (`P` + 8 digits), accounting basis, and attestation checkbox while typing or on blur, showing green ticks for valid inputs and red alerts for invalid ones.
+- **AI-Generated UI & Streaming Progress Bar (`src/components/DynamicRenderer.tsx`, `src/lib/healUi.ts`)**: When cognitive load reaches `70+`, `page.tsx` calls `POST /api/heal-ui/stream` (falling back automatically to `POST /api/heal-ui`), displays a live progress bar while the AI writes the component (`PendingPanel`), smoothly animates in the server-validated AI wizard (`ui.generated` loaded through `ai/runtime/loadComponent.js` with `approvedScope` and preserved typed inputs), and wraps it in an Error Boundary + 2-step **Static Fallback Wizard** (`FallbackPanel`) if loading, generation, or rendering fails.
 - **Week 3 Score-Spike Evidence (`scripts/validate-score-spike.js` & `docs/evidence/`)**: Validates calm → confused spike (`>= 70`) → decay back to `0` and saves `score-spike-timeline.json`, `score-spike-chart.svg`, and `score-spike-report.md`.
 
 ### Build and run tests
 
 ```bash
 npm run build              # Next.js production build and TypeScript check
+npm run lint               # ESLint check
 npm test                   # Frontend unit tests (Jest + React Testing Library)
+npm run mock:ws            # Start local mock WebSocket telemetry server (port 5000)
 npm run validate:score-spike  # Simulated score-spike session validation & SVG chart
 npm run test:ai            # AI layer: validator, prompt, agent, runtime
 npm run test:server        # Backend routes

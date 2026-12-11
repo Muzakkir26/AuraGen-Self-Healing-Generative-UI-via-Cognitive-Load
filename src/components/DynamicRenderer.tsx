@@ -492,14 +492,14 @@ function PendingPanel({
         aria-label="Generating AI user interface"
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
         <span>Validating safety rules before mounting…</span>
         {progress ? (
           <span className="font-mono text-[11px] text-indigo-700" data-testid="heal-stream-stats">
             {progress.tokens} tokens · {progress.chars} chars · {(progress.elapsedMs / 1000).toFixed(1)}s
           </span>
         ) : (
-          <span className="text-[11px] text-slate-400">Your typed inputs stay saved</span>
+          <span className="text-[11px] text-slate-600">Your typed inputs stay saved</span>
         )}
       </div>
     </div>
@@ -535,7 +535,7 @@ function AssistShell({
           </span>
           <div className="min-w-0">
             <p className="text-xs font-bold text-slate-900">AuraGen Assist</p>
-            <p className="text-[11px] text-slate-500 truncate">Guided help for {help.title}</p>
+            <p className="text-[11px] text-slate-600 truncate">Guided help for {help.title}</p>
           </div>
         </div>
         {onDismiss && (
@@ -543,7 +543,7 @@ function AssistShell({
             type="button"
             onClick={onDismiss}
             aria-label="Close guided help"
-            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="rounded-lg p-1.5 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
             <X className="h-4 w-4" />
           </button>
@@ -652,7 +652,7 @@ function StaticGuidedWizard({
                 value={draftValue}
                 onChange={(e) => setDraftValue(e.target.value)}
                 placeholder={example}
-                className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-[#566378] focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
               />
             )}
             <div className="flex flex-wrap items-center gap-2">
@@ -996,9 +996,14 @@ function renderApprovedNode(
             id={`schema-${node.id}`}
             type={node.type === 'numberField' ? 'number' : 'text'}
             placeholder={node.placeholder}
-            className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+            aria-describedby={node.help ? `schema-${node.id}-help` : undefined}
+            className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-[#566378] focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
           />
-          {node.help && <p className="text-[11px] text-slate-500">{node.help}</p>}
+          {node.help && (
+            <p id={`schema-${node.id}-help`} className="text-[11px] text-slate-600">
+              {node.help}
+            </p>
+          )}
         </div>
       );
 

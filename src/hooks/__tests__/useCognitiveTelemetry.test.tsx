@@ -149,4 +149,35 @@ describe('useCognitiveTelemetry', () => {
     const { result } = renderHook(() => useCognitiveLoadScore({ enableWebSocket: false }));
     expect(result.current).toBe(0);
   });
+
+  test('rage-clicks and contract-exact simulations both reach threshold >= 70 and trigger AI', async () => {
+    const onTriggerAI = jest.fn();
+    const { result } = renderHook(() =>
+      useCognitiveTelemetry({
+        enableWebSocket: false,
+        frictionThreshold: 70,
+        onTriggerAI,
+      })
+    );
+
+    await act(async () => {
+      await result.current.simulateFrictionScenario('rage-clicks');
+    });
+
+    expect(result.current.cognitiveScore).toBeGreaterThanOrEqual(70);
+    expect(result.current.isTriggered).toBe(true);
+    expect(onTriggerAI).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      result.current.resetTelemetry();
+    });
+
+    await act(async () => {
+      await result.current.simulateFrictionScenario('contract-exact');
+    });
+
+    expect(result.current.cognitiveScore).toBe(85);
+    expect(result.current.isTriggered).toBe(true);
+    expect(onTriggerAI).toHaveBeenCalledTimes(2);
+  });
 });

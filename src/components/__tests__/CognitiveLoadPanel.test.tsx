@@ -47,6 +47,7 @@ describe('CognitiveLoadPanel', () => {
     expect(screen.getByText(/120/)).toBeInTheDocument();
     expect(screen.getByText(/annual_income/)).toBeInTheDocument();
     expect(screen.getByText(/HTTP Fallback/)).toBeInTheDocument();
+    expect(screen.getByText('Live stream offline - using HTTP fallback')).toBeInTheDocument();
     expect(screen.getByText(/AI Trigger Active/)).toBeInTheDocument();
     expect(
       screen.getByText(/mouseSpeed > 100 adds 30, pauseTime > 4 adds 40, rageClicks >= 3 adds 30/i)

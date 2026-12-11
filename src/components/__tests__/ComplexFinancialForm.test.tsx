@@ -26,12 +26,24 @@ describe('ComplexFinancialForm live validation, auto-compute, and self-healing h
     const submitButton = screen.getByRole('button', { name: /submit finance & tax filing/i });
     expect(submitButton).toBeDisabled();
 
+    // Initial progress & disabled submit hint
+    expect(screen.getByText('0 of 10 required fields complete')).toBeInTheDocument();
+    expect(screen.getByText('Complete 10 more required fields')).toBeInTheDocument();
+
+    // All 4 form sections are rendered
+    expect(screen.getByRole('heading', { name: 'Entity Details' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Revenue & Deductions' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Tax Computation' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Declaration' })).toBeInTheDocument();
+
     const einInput = screen.getByLabelText(/Federal EIN/i, { selector: 'input' });
     fireEvent.change(einInput, { target: { value: '123' } });
     expect(screen.getByText(/NN-NNNNNNN format/i)).toBeInTheDocument();
+    expect(screen.queryByTestId('tax_id-valid-icon')).not.toBeInTheDocument();
 
     fireEvent.change(einInput, { target: { value: '47-1829304' } });
     expect(screen.queryByText(/NN-NNNNNNN format/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId('tax_id-valid-icon')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/Statutory Tax Quarter/i, { selector: 'input' }), {
       target: { value: '2026-Q4' },
@@ -44,6 +56,8 @@ describe('ComplexFinancialForm live validation, auto-compute, and self-healing h
     fireEvent.change(screen.getByLabelText(/Gross Annual Taxable Revenue/i, { selector: 'input' }), {
       target: { value: '50000' },
     });
+    expect(baseProps.onFieldChange).toHaveBeenCalledWith('annual_income', '50000');
+    expect(screen.getByLabelText(/Gross Annual Taxable Revenue/i, { selector: 'input' })).toHaveValue('50,000');
 
     fireEvent.change(screen.getByLabelText(/MACRS Depreciation Deductions/i, { selector: 'input' }), {
       target: { value: '12500' },
@@ -57,10 +71,13 @@ describe('ComplexFinancialForm live validation, auto-compute, and self-healing h
       target: { value: '20' },
     });
 
-    // (50000 - 12500 + 2500) * 20% = 8000.00
-    expect(screen.getByLabelText(/Reconciled Net Tax Liability Payable/i, { selector: 'input' })).toHaveValue(
-      '8,000.00'
-    );
+    // (50000 - 12500 + 2500) * 20% = 8000.00 (read-only with breakdown)
+    const liabilityInput = screen.getByLabelText(/Reconciled Net Tax Liability Payable/i, { selector: 'input' });
+    expect(liabilityInput).toHaveValue('8,000.00');
+    expect(liabilityInput).toHaveAttribute('readonly');
+    expect(
+      screen.getByText(/Breakdown: \(\$50,000 − \$12,500 \+ \$2,500\) × 20% = \$8,000\.00/i)
+    ).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/Preparer Tax Identification Number/i, { selector: 'input' }), {
       target: { value: 'P01928374' },
@@ -70,9 +87,59 @@ describe('ComplexFinancialForm live validation, auto-compute, and self-healing h
       target: { value: 'Accrual (IRC §451(b) AFS Conformity)' },
     });
 
+    expect(screen.getByText('9 of 10 required fields complete')).toBeInTheDocument();
+    expect(screen.getByText('Complete 1 more required field')).toBeInTheDocument();
     expect(submitButton).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox'));
+    expect(screen.getByText('10 of 10 required fields complete')).toBeInTheDocument();
     expect(submitButton).toBeEnabled();
+  });
+
+  test('supports accessible tooltips and shows demo-only confirmation after valid submit', async () => {
+    render(<ComplexFinancialForm {...baseProps} />);
+
+    // Tooltip opens on click/focus and closes on Escape
+    const einTooltipBtn = screen.getByRole('button', {
+      name: /more information about federal ein/i,
+    });
+    fireEvent.click(einTooltipBtn);
+    expect(screen.getByRole('tooltip')).toHaveTextContent(/Treas\. Reg\./i);
+    fireEvent.keyDown(einTooltipBtn, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+    // Complete all required fields and submit
+    fireEvent.change(screen.getByLabelText(/Federal EIN/i, { selector: 'input' }), {
+      target: { value: '47-1829304' },
+    });
+    fireEvent.change(screen.getByLabelText(/Statutory Tax Quarter/i, { selector: 'input' }), {
+      target: { value: '2026-Q4' },
+    });
+    fireEvent.change(screen.getByLabelText(/Principal Business Activity Code/i, { selector: 'input' }), {
+      target: { value: '541511' },
+    });
+    fireEvent.change(screen.getByLabelText(/Statutory Tax Accounting Basis/i, { selector: 'select' }), {
+      target: { value: 'Accrual (IRC §451(b) AFS Conformity)' },
+    });
+    fireEvent.change(screen.getByLabelText(/Gross Annual Taxable Revenue/i, { selector: 'input' }), {
+      target: { value: '50000' },
+    });
+    fireEvent.change(screen.getByLabelText(/MACRS Depreciation Deductions/i, { selector: 'input' }), {
+      target: { value: '12500' },
+    });
+    fireEvent.change(screen.getByLabelText(/Disallowed Business Interest/i, { selector: 'input' }), {
+      target: { value: '0' },
+    });
+    fireEvent.change(screen.getByLabelText(/Blended Statutory & Apportioned Tax Rate/i, { selector: 'input' }), {
+      target: { value: '21.50' },
+    });
+    fireEvent.change(screen.getByLabelText(/Preparer Tax Identification Number/i, { selector: 'input' }), {
+      target: { value: 'P01928374' },
+    });
+    fireEvent.click(screen.getByRole('checkbox'));
+
+    fireEvent.click(screen.getByRole('button', { name: /submit finance & tax filing/i }));
+    expect(await screen.findByText(/Submission Complete \(Demo Only\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Demo only — no real data was sent/i)).toBeInTheDocument();
   });
 
   test('shows animated help box next to stuck field, fills example, and closes when score drops', async () => {

@@ -255,7 +255,7 @@ export default function AuraGenPortalPage() {
               <button
                 type="button"
                 onClick={() => setActiveTab('portal')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                   activeTab === 'portal'
                     ? 'bg-blue-50 text-blue-700 border border-blue-200 shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
@@ -268,7 +268,7 @@ export default function AuraGenPortalPage() {
               <button
                 type="button"
                 onClick={() => setActiveTab('contract')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                   activeTab === 'contract'
                     ? 'bg-blue-50 text-blue-700 border border-blue-200 shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
@@ -320,7 +320,7 @@ export default function AuraGenPortalPage() {
             <button
               type="button"
               onClick={() => setNotification(null)}
-              className="text-slate-400 hover:text-white text-sm font-bold"
+              className="text-slate-300 hover:text-white text-sm font-bold rounded p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
               aria-label="Close notification"
             >
               ×
@@ -332,7 +332,7 @@ export default function AuraGenPortalPage() {
       {/* Main Content Area */}
       <main
         className={`flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-5 md:pt-8 space-y-4 ${
-          isDebug ? (isHudExpanded ? 'pb-[28rem] sm:pb-[25rem]' : 'pb-24 sm:pb-28') : 'pb-10'
+          isHudExpanded ? 'pb-[28rem] sm:pb-[25rem]' : 'pb-24 sm:pb-28'
         }`}
       >
         {(!isDebug || activeTab === 'portal') && (
@@ -491,35 +491,33 @@ export default function AuraGenPortalPage() {
                   {JSON.stringify(lastResponse, null, 2)}
                 </pre>
               ) : (
-                <p className="text-xs text-slate-500 italic">No telemetry received yet</p>
+                <p className="text-xs text-slate-600 italic">No telemetry received yet</p>
               )}
             </div>
           </div>
         )}
       </main>
 
-      {/* DEBUG-ONLY: Floating Real-time Telemetry Monitor HUD */}
-      {isDebug && (
-        <TelemetryMonitorHUD
-          mouseSpeed={mouseSpeed}
-          pauseTime={pauseTime}
-          rageClicks={rageClicks}
-          activeFieldName={activeFieldName}
-          activeUserInput={activeUserInput}
-          cognitiveScore={effectiveScore}
-          isSimulating={isSimulating}
-          isTriggered={isTriggered}
-          connectionStatus={connectionStatus}
-          connectionError={connectionError}
-          lastResponse={lastResponse}
-          lastResponseTime={lastResponseTime}
-          onSimulate={simulateFrictionScenario}
-          onReset={closeHealPanel}
-          backendUrl={backendUrl}
-          onBackendUrlChange={setBackendUrl}
-          onExpandedChange={setIsHudExpanded}
-        />
-      )}
+      {/* Floating Real-time Telemetry Monitor HUD (collapsed pill by default, click to expand) */}
+      <TelemetryMonitorHUD
+        mouseSpeed={mouseSpeed}
+        pauseTime={pauseTime}
+        rageClicks={rageClicks}
+        activeFieldName={activeFieldName}
+        activeUserInput={activeUserInput}
+        cognitiveScore={effectiveScore}
+        isSimulating={isSimulating}
+        isTriggered={isTriggered}
+        connectionStatus={connectionStatus}
+        connectionError={connectionError}
+        lastResponse={lastResponse}
+        lastResponseTime={lastResponseTime}
+        onSimulate={simulateFrictionScenario}
+        onReset={closeHealPanel}
+        backendUrl={backendUrl}
+        onBackendUrlChange={setBackendUrl}
+        onExpandedChange={setIsHudExpanded}
+      />
     </div>
   );
 }
