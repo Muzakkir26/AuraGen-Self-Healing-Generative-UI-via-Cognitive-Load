@@ -184,14 +184,12 @@ export function useCognitiveTelemetry(options: UseCognitiveTelemetryOptions = {}
         pauseTime: Math.round(overridePayload?.pauseTime ?? pauseTimeRef.current),
         rageClicks: overridePayload?.rageClicks ?? rageClicksRef.current,
         fieldName: overridePayload?.fieldName ?? activeFieldRef.current ?? '',
-        userInput: overridePayload?.userInput ?? activeInputRef.current ?? '',
+        // Privacy: typed values stay in the browser. The key is kept for the contract.
+        userInput: '',
       };
 
-      if (payload.fieldName === 'tax_id' && payload.userInput) {
-        const digits = payload.userInput.replace(/\D/g, '');
-        const last4 = digits.slice(-4);
-        payload.userInput = `XX-XXX${last4}`;
-      }
+      // The backend rejects an empty fieldName, so wait until a field has been used.
+      if (!payload.fieldName) return null;
 
       lastPayloadRef.current = payload;
 

@@ -77,7 +77,6 @@ export function TelemetryMonitorHUD({
   pauseTime,
   rageClicks,
   activeFieldName,
-  activeUserInput,
   cognitiveScore,
   isSimulating,
   isTriggered,
@@ -109,7 +108,7 @@ export function TelemetryMonitorHUD({
     pauseTime: Math.round(pauseTime),
     rageClicks,
     fieldName: activeFieldName || '',
-    userInput: activeUserInput || '',
+    userInput: '', // typed values are never sent
   };
 
   const getScoreStatus = (score: number) => {
