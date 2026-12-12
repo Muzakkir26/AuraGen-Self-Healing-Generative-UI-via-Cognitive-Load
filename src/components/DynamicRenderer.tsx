@@ -499,7 +499,7 @@ function PendingPanel({
             {progress.tokens} tokens · {progress.chars} chars · {(progress.elapsedMs / 1000).toFixed(1)}s
           </span>
         ) : (
-          <span className="text-[11px] text-slate-600">Your typed inputs stay saved</span>
+          <span className="text-[11px] text-slate-600">Estimated progress · your typed inputs stay saved</span>
         )}
       </div>
     </div>

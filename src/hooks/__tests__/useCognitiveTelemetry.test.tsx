@@ -123,7 +123,7 @@ describe('useCognitiveTelemetry', () => {
     expect(onTriggerAI.mock.calls[0][0]).toMatchObject({
       triggerAI: true,
       stuckField: 'annual_income',
-      savedValue: '50000',
+      savedValue: '',
     });
 
     // 3. Recovery phase: user resumes typing (pauseTime resets) and stops clicking (rageClicks decay by 1 every 2s).

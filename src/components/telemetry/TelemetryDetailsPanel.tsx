@@ -91,7 +91,7 @@ export function TelemetryDetailsPanel({
     pauseTime: Math.round(pauseTime),
     rageClicks,
     fieldName: activeFieldName || '',
-    userInput: activeUserInput || '',
+    userInput: '', // typed values are never sent
   };
 
   const levelDisplay =
