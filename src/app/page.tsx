@@ -9,6 +9,8 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { DynamicRenderer } from '@/components/DynamicRenderer';
 import { requestHealedUi, type FieldValues, type UiMessage } from '@/lib/healUi';
+import { HealProgressPanel } from '@/components/HealProgressPanel';
+import { useHealUiStream } from '@/hooks/useHealUiStream';
 import { ApplicationSidebar } from '@/components/portal/ApplicationSidebar';
 import { computeProgress, type FormValues } from '@/lib/formFields';
 import {
@@ -39,6 +41,8 @@ export default function AuraGenPortalPage() {
   const [formValues, setFormValues] = useState<FormValues>({});
   const [draftSavedAt, setDraftSavedAt] = useState<Date | null>(null);
   const progress = useMemo(() => computeProgress(formValues), [formValues]);
+  // Streamed /api/heal-ui/stream request: drives the live status under the loading panel.
+  const { state: healStream, start: startHealStream, reset: resetHealStream } = useHealUiStream();
 
   // Check URL query param ?debug=true or NEXT_PUBLIC_SHOW_DEBUG=true
   useEffect(() => {
@@ -83,9 +87,16 @@ export default function AuraGenPortalPage() {
         const isCurrent = () => requestId === healRequestRef.current;
         setHealUi(null);
         setHealPendingField(payload.fieldName);
-        requestHealedUi(payload)
+        // Streamed first, for live progress. If the stream fails (e.g. an older backend without
+        // /api/heal-ui/stream), retry once with the plain request.
+        startHealStream(payload)
           .then((reply) => {
-            if (!isCurrent()) return;
+            if (reply || !isCurrent()) return reply;
+            resetHealStream();
+            return requestHealedUi(payload);
+          })
+          .then((reply) => {
+            if (!reply || !isCurrent()) return;
             // The alert is already showing, so always give the user something: the wizard or the help panel.
             setHealUi(
               reply.ui ?? { type: 'ui.fallback', sessionId: 'local', targetFieldId: payload.fieldName, reason: 'no-guided-help' }
@@ -131,6 +142,7 @@ export default function AuraGenPortalPage() {
     healRequestRef.current += 1;
     setHealPendingField(null);
     setHealUi(null);
+    resetHealStream();
     resetTelemetry();
   };
 
@@ -239,6 +251,7 @@ export default function AuraGenPortalPage() {
               <DynamicRenderer
                 ui={healUi}
                 pendingFieldId={healPendingField}
+                pendingStatus={<HealProgressPanel state={healStream} />}
                 // The form's own values are the newest (they include values copied back from earlier help).
                 currentValues={{ ...fieldValues, ...formValues }}
                 onSubmit={(values) => {

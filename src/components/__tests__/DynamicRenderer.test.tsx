@@ -61,6 +61,28 @@ describe('DynamicRenderer', () => {
     expect(onDismiss).toHaveBeenCalled();
   });
 
+  test('shows live progress under the loading panel', () => {
+    render(
+      <DynamicRenderer
+        ui={null}
+        pendingFieldId="annual_income"
+        pendingStatus={<p data-testid="heal-progress">12 tokens written</p>}
+      />
+    );
+    expect(screen.getByTestId('heal-pending')).toBeInTheDocument();
+    expect(screen.getByTestId('heal-progress')).toHaveTextContent('12 tokens written');
+    // Kept outside the loading panel's own live region.
+    expect(screen.getByTestId('heal-pending')).not.toContainElement(screen.getByTestId('heal-progress'));
+  });
+
+  test('drops the progress once the help has arrived', () => {
+    render(
+      <DynamicRenderer ui={generated} pendingFieldId={null} pendingStatus={<p data-testid="heal-progress">ready</p>} />
+    );
+    expect(screen.getByTestId('generated-wizard')).toBeInTheDocument();
+    expect(screen.queryByTestId('heal-progress')).not.toBeInTheDocument();
+  });
+
   test('falls back when the compiled code does not load', () => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
     const broken: UiMessage = { ...(generated as any), componentId: 'gen_broken', compiled: 'return 42;' };

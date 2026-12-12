@@ -33,6 +33,8 @@ export interface DynamicRendererProps {
   mock?: boolean;
   /** The backend is still preparing help for this field: show a loading panel. */
   pendingFieldId?: string | null;
+  /** Live progress shown under the loading panel (e.g. a HealProgressPanel for the streamed request). */
+  pendingStatus?: ReactNode;
 }
 
 class ErrorBoundary extends React.Component<{ fallback: ReactNode; children?: ReactNode }, { hasError: boolean }> {
@@ -159,7 +161,7 @@ function AssistShell({ fieldId, onDismiss, children }: { fieldId: string; onDism
   );
 }
 
-export function DynamicRenderer({ ui, currentValues, onSubmit, onDismiss, mock = false, pendingFieldId }: DynamicRendererProps) {
+export function DynamicRenderer({ ui, currentValues, onSubmit, onDismiss, mock = false, pendingFieldId, pendingStatus }: DynamicRendererProps) {
   if (mock) {
     return (
       <div className="rounded border bg-gray-100 p-4">
@@ -173,6 +175,8 @@ export function DynamicRenderer({ ui, currentValues, onSubmit, onDismiss, mock =
     return (
       <AssistShell fieldId={pendingFieldId} onDismiss={onDismiss}>
         <PendingPanel fieldId={pendingFieldId} />
+        {/* Outside the panel's own live region, so screen readers don't announce both at once. */}
+        {pendingStatus && <div className="mt-4">{pendingStatus}</div>}
       </AssistShell>
     );
   }
