@@ -2,11 +2,12 @@ const { WebSocket, WebSocketServer } = require("ws");
 const { calculateScore } = require("../telemetryService");
 const { validateTelemetryRequest } = require("../schemas/requestSchema");
 const { validateTelemetryResponse } = require("../schemas/responseSchema");
+const { runHealingPipeline } = require("../services/healingPipeline");
 
 const WS_PORT = Number(process.env.WS_PORT) || 5000;
 const WS_PATH = "/ws/telemetry";
 
-// Parses, validates, and scores an incoming WebSocket telemetry message
+// Synchronously parses, validates, and scores an incoming WebSocket telemetry message
 function processSocketMessage(rawMessage) {
   let parsed;
   try {
@@ -49,7 +50,27 @@ function processSocketMessage(rawMessage) {
   };
 }
 
-// Validates outgoing score payload and sends it back to the connected frontend client
+// Runs the full async scoring, AI generation, Babel safety, and fallback pipeline for live sockets
+async function processSocketWithHealing(rawMessage, options = {}) {
+  let parsed;
+  try {
+    parsed = JSON.parse(rawMessage.toString());
+  } catch (err) {
+    return {
+      success: false,
+      score: 0,
+      triggerAI: false,
+      stuckField: "",
+      savedValue: "",
+      error: "Invalid JSON telemetry message"
+    };
+  }
+
+  const pipelineResult = await runHealingPipeline(parsed, options);
+  return pipelineResult.payload;
+}
+
+// Validates outgoing payload (including healed UI component when triggered) and pushes it to the client
 function sendScoreResult(ws, result) {
   if (!ws || ws.readyState !== WebSocket.OPEN) {
     return false;
@@ -83,12 +104,18 @@ function startWebSocketServer() {
   wss.on("connection", function (ws) {
     console.log("[WebSocket] Frontend client connected");
 
-    ws.on("message", function (rawMessage) {
-      const result = processSocketMessage(rawMessage);
-      if (!result.success) {
-        console.warn("[WebSocket] Rejected packet:", result.error);
+    ws.on("message", async function (rawMessage) {
+      try {
+        const result = await processSocketWithHealing(rawMessage);
+        if (!result.success) {
+          console.warn("[WebSocket] Rejected packet:", result.error);
+        } else if (result.triggerAI && result.healing) {
+          console.log(`[WebSocket] Emitting healed UI for "${result.stuckField}" (fallback: ${result.healing.isFallback})`);
+        }
+        sendScoreResult(ws, result);
+      } catch (err) {
+        console.error("[WebSocket] Message processing error:", err.message);
       }
-      sendScoreResult(ws, result);
     });
 
     ws.on("close", function () {
@@ -107,4 +134,11 @@ function startWebSocketServer() {
   return wss;
 }
 
-module.exports = { startWebSocketServer, processSocketMessage, sendScoreResult, WS_PORT, WS_PATH };
+module.exports = {
+  startWebSocketServer,
+  processSocketMessage,
+  processSocketWithHealing,
+  sendScoreResult,
+  WS_PORT,
+  WS_PATH
+};
