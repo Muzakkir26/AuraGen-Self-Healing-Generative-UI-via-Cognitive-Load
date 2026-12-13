@@ -36,14 +36,22 @@ describe('DynamicRenderer (AI-generated UI, streaming progress, and safe fallbac
     expect(await screen.findByTestId('generated-wizard')).toBeInTheDocument();
   });
 
-  test('mounts the AI-generated wizard from the backend reply', () => {
+  test('mounts the AI-generated wizard from the backend reply', async () => {
     render(<DynamicRenderer ui={generated} />);
-    expect(screen.getByTestId('generated-wizard')).toBeInTheDocument();
+    expect(await screen.findByTestId('generated-wizard')).toBeInTheDocument();
     expect(screen.getByText('About Gross Annual Operating Income ($)')).toBeInTheDocument();
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1');
   });
 
-  test('keeps the value the user typed in the AI-generated wizard and submits the edited value', () => {
+  test('injects the generated wizard through a Suspense boundary (pending panel first)', async () => {
+    render(<DynamicRenderer ui={generated} />);
+    // React.lazy resolves on a later tick, so Suspense shows the pending panel first.
+    expect(screen.getByTestId('heal-pending')).toBeInTheDocument();
+    expect(await screen.findByTestId('generated-wizard')).toBeInTheDocument();
+    expect(screen.queryByTestId('heal-pending')).not.toBeInTheDocument();
+  });
+
+  test('keeps the value the user typed in the AI-generated wizard and submits the edited value', async () => {
     const onSubmit = jest.fn();
     render(
       <DynamicRenderer
@@ -53,7 +61,7 @@ describe('DynamicRenderer (AI-generated UI, streaming progress, and safe fallbac
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     const input = screen.getByLabelText('Gross Annual Operating Income ($)');
     expect(input).toHaveValue(72000);
 
@@ -62,13 +70,13 @@ describe('DynamicRenderer (AI-generated UI, streaming progress, and safe fallbac
     expect(onSubmit).toHaveBeenCalledWith({ annual_income: '81000' });
   });
 
-  test('seeds an empty field from the server initialValues', () => {
+  test('seeds an empty field from the server initialValues', async () => {
     render(<DynamicRenderer ui={generated} currentValues={{}} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     expect(screen.getByLabelText('Gross Annual Operating Income ($)')).toHaveValue(50000);
   });
 
-  test('generated code cannot reach browser globals', () => {
+  test('generated code cannot reach browser globals', async () => {
     const probe: UiGenerated = {
       ...generated,
       componentId: 'gen_probe',
@@ -77,7 +85,7 @@ describe('DynamicRenderer (AI-generated UI, streaming progress, and safe fallbac
     };
 
     render(<DynamicRenderer ui={probe} />);
-    expect(screen.getByText('undefined/undefined')).toBeInTheDocument();
+    expect(await screen.findByText('undefined/undefined')).toBeInTheDocument();
   });
 
   test('shows safe fallback screen when ui.fallback, load error, or render crash occurs', async () => {
@@ -173,7 +181,7 @@ describe('DynamicRenderer (AI-generated UI, streaming progress, and safe fallbac
 
     try {
       const { rerender } = render(<DynamicRenderer ui={generated} />);
-      expect(screen.getByTestId('generated-wizard')).toBeInTheDocument();
+      expect(await screen.findByTestId('generated-wizard')).toBeInTheDocument();
 
       rerender(
         <DynamicRenderer
