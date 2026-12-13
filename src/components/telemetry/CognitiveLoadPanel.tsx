@@ -147,12 +147,18 @@ export function CognitiveLoadPanel({
   // Normal mode: small, friendly indicator with zero technical numbers.
   if (!isDebug) {
     return (
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm">
-        <div className="flex items-center gap-2 text-xs text-slate-700" aria-live="polite">
-          <HelpCircle className="h-4 w-4 flex-shrink-0 text-indigo-600" />
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 shadow-sm transition-colors ${
+          isTriggered ? 'border-indigo-200 bg-indigo-50/80' : 'border-slate-200/80 bg-white/80 backdrop-blur'
+        }`}
+      >
+        <div className="flex items-center gap-2.5 text-xs text-slate-700" aria-live="polite">
+          <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+            <HelpCircle className="h-4 w-4" />
+          </span>
           <span>
             {isTriggered
-              ? 'We noticed this section looks tricky — guided help is open below.'
+              ? 'We noticed this field looks tricky — guided help is open.'
               : 'Need help? Take your time — guided tips appear automatically if you get stuck.'}
           </span>
         </div>
@@ -160,7 +166,7 @@ export function CognitiveLoadPanel({
           <button
             type="button"
             onClick={onRequestHelp}
-            className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1"
+            className="rounded-full bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm shadow-indigo-600/20 hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1"
           >
             Need help?
           </button>

@@ -196,8 +196,10 @@ export function TelemetryMonitorHUD({
       <aside
         aria-label="Telemetry HUD"
         data-testid="telemetry-hud"
-        className={`fixed bottom-4 z-40 max-w-[calc(100vw-1.5rem)] border border-slate-700/80 bg-[#111827]/95 text-slate-100 shadow-2xl backdrop-blur-md transition-all duration-200 ${
-          isExpanded ? 'w-[340px] sm:w-[360px] max-h-[75vh] overflow-y-auto rounded-2xl' : 'w-auto rounded-full'
+        className={`fixed z-40 max-w-[calc(100vw-1.5rem)] border border-slate-700/80 bg-[#111827]/95 text-slate-100 shadow-2xl backdrop-blur-md transition-all duration-200 ${
+          isExpanded
+            ? 'bottom-4 w-[340px] sm:w-[360px] max-h-[75vh] overflow-y-auto rounded-2xl'
+            : 'bottom-32 sm:bottom-4 w-auto rounded-full'
         } ${dockPosition === 'bottom-right' ? 'right-3 sm:right-4' : 'left-3 sm:left-4'}`}
       >
         {/* HUD Header (compact pill when collapsed, card header when expanded) */}
@@ -216,7 +218,7 @@ export function TelemetryMonitorHUD({
             <div className="relative flex items-center justify-center w-6 h-6 rounded-lg bg-indigo-500/15 text-indigo-400 border border-indigo-500/30 flex-shrink-0">
               <Activity className="w-3.5 h-3.5" />
             </div>
-            <div className="min-w-0">
+            <div className={`min-w-0 ${isExpanded ? '' : 'hidden sm:block'}`}>
               <div className="flex items-center gap-1.5 flex-wrap">
                 <h2 className="text-[11px] font-extrabold tracking-wide uppercase text-white">
                   Telemetry HUD
@@ -233,7 +235,7 @@ export function TelemetryMonitorHUD({
 
           <div className="flex items-center gap-1 flex-shrink-0">
             <span
-              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${connBadge.pillClass}`}
+              className={`${isExpanded ? 'inline-flex' : 'hidden sm:inline-flex'} items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${connBadge.pillClass}`}
               title={`Connection: ${connectionStatus}`}
             >
               {connBadge.icon}
@@ -245,7 +247,7 @@ export function TelemetryMonitorHUD({
               onClick={() =>
                 setDockPosition((prev) => (prev === 'bottom-right' ? 'bottom-left' : 'bottom-right'))
               }
-              className="p-1 rounded-md text-slate-300 hover:text-white hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+              className={`${isExpanded ? '' : 'hidden sm:block '}p-1 rounded-md text-slate-300 hover:text-white hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400`}
               title={`Dock to ${dockPosition === 'bottom-right' ? 'bottom-left' : 'bottom-right'}`}
               aria-label="Toggle HUD dock side"
             >
