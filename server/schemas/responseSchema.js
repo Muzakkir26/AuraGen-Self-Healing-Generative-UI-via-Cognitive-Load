@@ -11,6 +11,7 @@ const uiHealingSchema = z.object({
 // Validates optional healing bundle returned when friction triggers UI redesign
 const healingBundleSchema = z.object({
   isFallback: z.boolean().default(false),
+  cacheHit: z.boolean().optional().default(false),
   fallbackReason: z.string().optional(),
   uiSpec: uiHealingSchema,
   componentCode: z.string().min(1)
