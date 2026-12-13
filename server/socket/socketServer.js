@@ -1,12 +1,57 @@
 const { WebSocket, WebSocketServer } = require("ws");
+const { calculateScore } = require("../telemetryService");
+const { validateTelemetryRequest } = require("../schemas/requestSchema");
 const { validateTelemetryResponse } = require("../schemas/responseSchema");
 const { runHealingPipeline } = require("../services/healingPipeline");
 
 const WS_PORT = Number(process.env.WS_PORT) || 5000;
 const WS_PATH = "/ws/telemetry";
 
-// Parses incoming WebSocket telemetry and runs the full scoring, AI, safety, and fallback pipeline
-async function processSocketMessage(rawMessage, options = {}) {
+// Synchronously parses, validates, and scores an incoming WebSocket telemetry message
+function processSocketMessage(rawMessage) {
+  let parsed;
+  try {
+    parsed = JSON.parse(rawMessage.toString());
+  } catch (err) {
+    return {
+      success: false,
+      score: 0,
+      triggerAI: false,
+      stuckField: "",
+      savedValue: "",
+      error: "Invalid JSON telemetry message"
+    };
+  }
+
+  const validation = validateTelemetryRequest(parsed);
+  if (!validation.valid) {
+    return {
+      success: false,
+      score: 0,
+      triggerAI: false,
+      stuckField: "",
+      savedValue: "",
+      error: validation.error
+    };
+  }
+
+  const data = validation.data;
+  const score = calculateScore(data.mouseSpeed, data.pauseTime, data.rageClicks);
+  const triggerAI = score >= 70;
+
+  console.log(`[WebSocket] Field: "${data.fieldName}" | Score: ${score} | Trigger AI: ${triggerAI}`);
+
+  return {
+    success: true,
+    score: score,
+    triggerAI: triggerAI,
+    stuckField: data.fieldName,
+    savedValue: data.userInput || ""
+  };
+}
+
+// Runs the full async scoring, AI generation, Babel safety, and fallback pipeline for live sockets
+async function processSocketWithHealing(rawMessage, options = {}) {
   let parsed;
   try {
     parsed = JSON.parse(rawMessage.toString());
@@ -61,7 +106,7 @@ function startWebSocketServer() {
 
     ws.on("message", async function (rawMessage) {
       try {
-        const result = await processSocketMessage(rawMessage);
+        const result = await processSocketWithHealing(rawMessage);
         if (!result.success) {
           console.warn("[WebSocket] Rejected packet:", result.error);
         } else if (result.triggerAI && result.healing) {
@@ -89,4 +134,11 @@ function startWebSocketServer() {
   return wss;
 }
 
-module.exports = { startWebSocketServer, processSocketMessage, sendScoreResult, WS_PORT, WS_PATH };
+module.exports = {
+  startWebSocketServer,
+  processSocketMessage,
+  processSocketWithHealing,
+  sendScoreResult,
+  WS_PORT,
+  WS_PATH
+};
