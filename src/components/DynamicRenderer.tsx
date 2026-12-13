@@ -8,7 +8,7 @@
  * Also supports declarative approved JSON schemas (`schema`) for local guided help.
  */
 
-import React, { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import React, { ReactNode, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import {
   AlertTriangle,
@@ -803,9 +803,23 @@ function FallbackPanel({
   );
 }
 
+type GeneratedProps = {
+  values: FieldValues;
+  onChange: (fieldId: string, value: FieldValues[string]) => void;
+  onSubmit: () => void;
+};
+
 /**
- * Mounts the AST-validated AI-generated wizard from `ui.generated`, inside an ErrorBoundary.
- * If loading or rendering fails, safely displays FallbackPanel instead.
+ * Wraps an already-compiled component in React.lazy, so the generated UI is injected through a
+ * dynamic-import boundary and mounts under <Suspense> without a page refresh.
+ */
+function toLazyComponent(Component: React.ComponentType<GeneratedProps>) {
+  return lazy(() => Promise.resolve({ default: Component }));
+}
+
+/**
+ * Mounts the AST-validated AI-generated wizard from `ui.generated`, inside an ErrorBoundary
+ * and a Suspense boundary. If loading or rendering fails, safely displays FallbackPanel instead.
  */
 function GeneratedWizard({
   compiled,
@@ -824,14 +838,8 @@ function GeneratedWizard({
 }) {
   const loaded = useMemo(() => {
     try {
-      return {
-        Component: loadGeneratedComponent(compiled, approvedScope) as React.ComponentType<{
-          values: FieldValues;
-          onChange: (fieldId: string, value: FieldValues[string]) => void;
-          onSubmit: () => void;
-        }>,
-        error: null,
-      };
+      const Component = loadGeneratedComponent(compiled, approvedScope) as React.ComponentType<GeneratedProps>;
+      return { Component: toLazyComponent(Component), error: null };
     } catch (err) {
       console.error('DynamicRenderer: could not load generated component', err);
       return { Component: null, error: err instanceof Error ? err.message : String(err) };
@@ -867,13 +875,15 @@ function GeneratedWizard({
 
   return (
     <ErrorBoundary key={ui.type === 'ui.generated' ? ui.componentId : ui.targetFieldId} fallback={fallback}>
-      <Generated
-        values={values}
-        onChange={(fieldId: string, value: FieldValues[string]) =>
-          setValues((prev) => applyChange(prev, fieldId, value) as FieldValues)
-        }
-        onSubmit={() => onSubmit?.(values)}
-      />
+      <Suspense fallback={<PendingPanel fieldId={ui.targetFieldId} />}>
+        <Generated
+          values={values}
+          onChange={(fieldId: string, value: FieldValues[string]) =>
+            setValues((prev) => applyChange(prev, fieldId, value) as FieldValues)
+          }
+          onSubmit={() => onSubmit?.(values)}
+        />
+      </Suspense>
     </ErrorBoundary>
   );
 }
