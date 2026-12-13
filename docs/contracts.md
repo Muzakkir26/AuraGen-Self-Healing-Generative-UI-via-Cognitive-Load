@@ -1,10 +1,14 @@
-# AuraGen Interface Contracts — v1.1
+# AuraGen Interface Contracts — v1.5
 
 These are the shared message formats between the frontend, backend, AI layer and tests. **Do not change a contract without updating every part that depends on it.** Every change bumps the version at the top of this file.
 
 All timestamps are milliseconds since epoch. All IDs are strings.
 
 **Changelog**
+- v1.5 (2026-12-10): §9 streaming variant adds the React layer: `useHealUiStream` (phases `idle → scoring → generating → done | error`, latest request wins) and `HealProgressPanel`. No shapes changed.
+- v1.4 (2026-12-08): §9 streaming variant names the browser client `src/lib/healUiStream.ts` (`streamHealedUi`) and its URL setting `NEXT_PUBLIC_HEAL_UI_STREAM_URL`. No shapes changed.
+- v1.3 (2026-12-07): §9 adds `POST /api/heal-ui/stream`, the same trigger sent as Server-Sent Events (`score`, `progress`, `result`, `error`). The `result` event carries exactly the §9 reply. Progress events hold counts only, never model text. `/api/heal-ui` is unchanged.
+- v1.2 (2026-12-04): §4 `meta` adds `streamed` (the reply was read token by token) and `ttftMs` (time from the request to the first token of the first attempt; `null` when not streamed or served from the cache). Streaming is opt-in (`LLM_STREAMING=true`). The component is still validated and compiled only once the whole reply has arrived, so §5 and §9 are unchanged.
 - v1.1 (2026-11-27): one trigger rule everywhere: `triggerAI` is `score >= 70` in the frontend (`src/lib/scoring.ts`) as well as the backend. The frontend used to also trigger on 3+ rage clicks or a 5 s pause alone, which `/api/heal-ui` then declined. The page sends `/api/heal-ui` the exact payload that was scored, and shows the help panel if a reply has no `ui`. No shapes changed.
 - v1.0 (2026-11-27): the frontend is wired end to end. When `/api/telemetry` returns `triggerAI`, the page sends the same live payload to §9 `/api/heal-ui` (URL from `NEXT_PUBLIC_HEAL_UI_URL`, default `http://localhost:3001/api/heal-ui`) and mounts `ui` with `src/components/DynamicRenderer.tsx`. The renderer loads `compiled` through `ai/runtime/loadComponent.js` with the §7 components from `src/components/generated/approvedComponents.tsx`. It shows a static help panel on `ui.fallback` or on a load or render error. §9 example score corrected to 85 (both scoring formulas now agree). No shapes changed.
 - v0.9 (2026-11-25): the prompt describes a checkbox as "ticked" or "not ticked" instead of "filled" or "empty", so an unticked box (`false` / `"false"`) is no longer reported as filled. Prompt version `p-0.3` (cached results from `p-0.2` are not reused). No shapes changed.
@@ -115,9 +119,11 @@ Starting weights: rage clicks 0.35, hesitation 0.25, errors 0.25, velocity varia
   "source": "export default function PanWizard({ values, onChange, onSubmit }) { ... }",
   "compiled": "/* Babel output, CommonJS-free function body */",
   "validation": { "passed": true, "violations": [] },
-  "meta": { "model": "TBD", "latencyMs": 1430, "cacheHit": false, "promptVersion": "p-0.1" }
+  "meta": { "model": "TBD", "latencyMs": 1430, "cacheHit": false, "promptVersion": "p-0.1", "streamed": true, "ttftMs": 310 }
 }
 ```
+
+`streamed` and `ttftMs` are set when streaming is on: `ttftMs` is how long the user waits before the model starts answering, `latencyMs` is the time to a validated component. A stream that stalls is cut off at `LLM_TIMEOUT_MS` and returns `status: "error"` with the `ttftMs` it reached.
 
 `status` is one of `ok`, `rejected` (the validator failed; `violations` lists the reasons) or `error` (timeout or LLM failure).
 
@@ -254,3 +260,56 @@ How `userInput` becomes `ui.initialValues` (`seedValue` in `server/forms/financi
 `savedValue` always echoes `userInput` as sent.
 
 Cross-origin calls from the Next.js dev server are allowed for the origins in `CORS_ORIGIN` (default `http://localhost:3000`).
+
+### Streaming variant: `POST /api/heal-ui/stream`
+
+Same body and same work as `/api/heal-ui`, but the reply is a `text/event-stream` (Server-Sent Events), so the page can show the score at once and a progress bar while the model writes the component. The agent streams tokens for this call even when `LLM_STREAMING` is off.
+
+| Event | When | `data` |
+|---|---|---|
+| `score` | first, as soon as the telemetry is scored | the `/api/telemetry` fields: `{ success, score, triggerAI, stuckField, savedValue }` |
+| `progress` | while the model streams (first token, then at most every 100 ms) | `{ tokens, chars, elapsedMs }` |
+| `result` | last, once | the full §9 reply (`ui` + `generation`), identical to `/api/heal-ui` for the same body |
+| `error` | instead of `result`, if the server fails after the stream started | `{ success: false, error: "Internal server error" }` |
+
+Model text is never sent before it has passed the validator: the browser only sees code inside `result.ui.compiled`. Invalid telemetry gets the same plain `400` JSON body as `/api/heal-ui` (no stream). Below the threshold, on cooldown or on a cache hit there are no `progress` events.
+
+```
+event: score
+data: {"success":true,"score":85,"triggerAI":true,"stuckField":"annual_income","savedValue":"<value typed by user>"}
+
+event: progress
+data: {"tokens":1,"chars":24,"elapsedMs":13}
+
+event: result
+data: {"success":true,"score":85,...,"ui":{"type":"ui.generated",...},"generation":{...}}
+```
+
+**Browser client:** `streamHealedUi(payload, { onScore, onProgress })` in `src/lib/healUiStream.ts` posts the body (`EventSource` only supports GET), parses the events as they arrive and resolves with the `result` reply, the same object `requestHealedUi` returns. It rejects on a non-2xx status (with the `400` message), on an `error` event and when the stream ends without `result`. URL from `NEXT_PUBLIC_HEAL_UI_STREAM_URL`, default `NEXT_PUBLIC_HEAL_UI_URL` + `/stream`.
+
+**React hook:** `useHealUiStream()` in `src/hooks/useHealUiStream.ts` returns `{ state, start, reset }`. `state.phase` goes `scoring` (request sent) → `generating` (a `score` event with `triggerAI: true`, or any `progress` event) → `done` (`state.reply` is the §9 reply) or `error` (`state.error` is the message). A calm score stays in `scoring` until the reply. A new `start` aborts the previous request and ignores its late events; `reset` and unmount abort too. `start` resolves with the reply, or `null` on failure or when replaced. `HealProgressPanel` (`src/components/HealProgressPanel.tsx`) renders that state as an `aria-live` status: tokens written and seconds elapsed while generating, then ready, fallback reason or error with a retry button. It shows a count, not a percentage, because the reply length is unknown.
+
+## 10. Insights (frontend → backend, HTTP)
+
+`GET /api/insights?recent=20` returns what `/api/heal-ui` has done since the server started. It is kept in memory (last 500 requests) and resets on restart. Typed values and session ids are never stored.
+
+```json
+{
+  "success": true,
+  "since": 1764790000000,
+  "totals": {
+    "requests": 3, "triggers": 2, "generated": 1, "fallbacks": 1, "cacheHits": 0,
+    "avgTriggerScore": 85, "avgGenerationMs": 40, "p95GenerationMs": 40
+  },
+  "fields": [{ "fieldId": "annual_income", "triggers": 2, "generated": 1, "fallback": 1, "avgScore": 85 }],
+  "fallbackReasons": { "cooldown": 1 },
+  "recent": [
+    { "at": 1764790005000, "fieldId": "annual_income", "score": 85, "triggered": true,
+      "outcome": "fallback", "reason": "cooldown", "cacheHit": false, "latencyMs": null }
+  ]
+}
+```
+
+- `recent`: triggered requests only, newest first; `recent` query is clamped to 1–100.
+- `avgGenerationMs` / `p95GenerationMs`: generated wizards that were not served from the cache; `null` when there are none.
+- Fallback `reason`: `cooldown`, `unknown-field`, or the agent status (`rejected`, `error`).

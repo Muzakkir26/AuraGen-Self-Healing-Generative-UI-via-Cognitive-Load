@@ -37,6 +37,14 @@ The generated component is validated, compiled and dynamically loaded into the a
 
 **Demo use case:** A user struggling with a complex financial form is moved to a conversational, step-by-step wizard while preserving previously entered information.
 
+### Application features
+
+- **Application workspace** (`/`): the form sits next to a progress panel that shows how many fields are done per section, with links to jump to each section.
+- **AuraGen Assist panel:** opens under the alert as soon as friction is detected. It shows a loading state while the wizard is generated, then the wizard or a static hint. A late reply is ignored if the user has already closed the panel.
+- **Draft autosave:** the form is saved in `sessionStorage` for the current tab as the user types and restored after a reload. The Tax ID is never written to the draft.
+- **Submission summary:** after submitting, the user sees a reference number and a summary of what they entered, with the Tax ID masked.
+- **Insights dashboard** (`/insights`): shows which fields applicants get stuck on, how often a wizard was generated or fell back (and why), the average trigger score, and generation time (average and p95, cache hits excluded). It reads `GET /api/insights` and refreshes every 5 seconds. Typed values and session ids are not stored.
+
 ## 5. Key Modules
 
 | Module | Technology | Purpose |

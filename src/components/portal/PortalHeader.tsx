@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import { ShieldCheck, Wifi, WifiOff } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { ConnectionStatus } from '@/hooks/useCognitiveTelemetry';
@@ -8,9 +9,16 @@ import { ConnectionStatus } from '@/hooks/useCognitiveTelemetry';
 interface PortalHeaderProps {
   isDebug?: boolean;
   connectionStatus?: ConnectionStatus;
+  /** Which nav link is highlighted. */
+  active?: 'form' | 'insights';
 }
 
-export function PortalHeader({ isDebug = false, connectionStatus = 'connected' }: PortalHeaderProps) {
+const NAV_LINKS = [
+  { key: 'form', href: '/', label: 'Application' },
+  { key: 'insights', href: '/insights', label: 'Insights' },
+] as const;
+
+export function PortalHeader({ isDebug = false, connectionStatus = 'connected', active = 'form' }: PortalHeaderProps) {
   const getConnectionBadge = (conn: ConnectionStatus) => {
     switch (conn) {
       case 'connected':
@@ -48,8 +56,25 @@ export function PortalHeader({ isDebug = false, connectionStatus = 'connected' }
           </div>
         </div>
 
-        {/* Right: Demo & (Debug-only) Status Badges */}
+        {/* Right: Nav, Demo & (Debug-only) Status Badges */}
         <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
+          <nav aria-label="Portal" className="flex items-center gap-1">
+            {NAV_LINKS.map((link) => (
+              <Link
+                key={link.key}
+                href={link.href}
+                aria-current={active === link.key ? 'page' : undefined}
+                className={
+                  'px-2.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors ' +
+                  (active === link.key
+                    ? 'bg-indigo-50 text-indigo-700'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100')
+                }
+              >
+                {link.label}
+              </Link>
+            ))}
+          </nav>
           <div className="hidden sm:flex items-center gap-2 text-xs font-medium text-slate-700 bg-white px-3.5 py-1.5 rounded-xl border border-slate-200 shadow-sm">
             <ShieldCheck className="w-4 h-4 text-emerald-600" aria-hidden="true" />
             <span>Demo environment</span>

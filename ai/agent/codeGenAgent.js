@@ -6,13 +6,18 @@
  *   request (contracts §3)
  *     → buildPrompt            system + user prompt from the design system
  *     → cache lookup           identical prompt → reuse the earlier result
- *     → chat model (LangChain) mock or GPT-4o
+ *     → chat model (LangChain) mock or GPT-4o; invoke(), or stream() when streaming is on
  *     → extractCode            pull the jsx block out of the reply
  *     → compileComponent       Babel AST validation, then compilation
  *     → on rejection: send the violations back to the model, retry (maxRepairs times)
  *   result (contracts §4)
  *
  * generate() never throws. Every outcome is a §4 result with status ok | rejected | error.
+ *
+ * Streaming (opt-in): the reply is read token by token with model.stream(). The agent records
+ * time-to-first-token (meta.ttftMs) and passes every token to onToken, so a caller can show progress.
+ * Nothing is validated, compiled or sent to the browser until the reply is complete: a half-written
+ * component is never trusted.
  */
 
 const crypto = require("node:crypto");
@@ -32,6 +37,22 @@ function withTimeout(promise, ms) {
   ]).finally(() => clearTimeout(timer));
 }
 
+/** Reads a whole streamed reply. onFirstToken fires as soon as the first non-empty token arrives. */
+async function readStream(model, messages, { signal, onToken, onFirstToken }) {
+  const stream = await model.stream(messages, { signal });
+  let text = "";
+  for await (const chunk of stream) {
+    const token = messageText(chunk);
+    if (!token) continue;
+    if (!text) onFirstToken();
+    text += token;
+    if (onToken) {
+      try { onToken(token); } catch { /* a broken progress callback must not break generation */ }
+    }
+  }
+  return text;
+}
+
 const newComponentId = () => `gen_${crypto.randomBytes(4).toString("hex")}`;
 
 /**
@@ -42,14 +63,23 @@ const newComponentId = () => `gen_${crypto.randomBytes(4).toString("hex")}`;
  * @param {import("./cache").GenerationCache} [opts.cache]
  * @param {number} [opts.timeoutMs=15000]  per LLM call
  * @param {number} [opts.maxRepairs=1]
+ * @param {boolean} [opts.streaming=false]  read replies with model.stream() and record meta.ttftMs
  * @param {() => number} [opts.now]
  */
-function createCodeGenAgent({ model, modelName = "unknown", provider = "unknown", cache = null, timeoutMs = 15000, maxRepairs = 1, now = Date.now } = {}) {
+function createCodeGenAgent({ model, modelName = "unknown", provider = "unknown", cache = null, timeoutMs = 15000, maxRepairs = 1, streaming = false, now = Date.now } = {}) {
   if (!model || typeof model.invoke !== "function") throw new TypeError("createCodeGenAgent needs a LangChain chat model.");
+  if (streaming && typeof model.stream !== "function") throw new TypeError("streaming needs a chat model with stream().");
 
-  async function generate(request) {
+  /**
+   * @param {object} request  contracts §3
+   * @param {object} [options]
+   * @param {(token: string) => void} [options.onToken]  called for every streamed token (turns streaming on for this call)
+   */
+  async function generate(request, { onToken } = {}) {
     const started = now();
-    const meta = (extra) => ({ model: modelName, provider, latencyMs: now() - started, cacheHit: false, promptVersion: null, attempts: 0, ...extra });
+    const useStream = Boolean(streaming || (onToken && typeof model.stream === "function"));
+    let ttftMs = null;
+    const meta = (extra) => ({ model: modelName, provider, latencyMs: now() - started, cacheHit: false, promptVersion: null, attempts: 0, streamed: useStream, ttftMs, ...extra });
 
     let prompt;
     try {
@@ -62,7 +92,7 @@ function createCodeGenAgent({ model, modelName = "unknown", provider = "unknown"
     if (cache) {
       const hit = cache.get(key);
       if (hit) {
-        return { ...hit, componentId: newComponentId(), meta: meta({ ...hit.meta, cacheHit: true, latencyMs: now() - started, promptVersion: prompt.promptVersion }) };
+        return { ...hit, componentId: newComponentId(), meta: meta({ ...hit.meta, cacheHit: true, latencyMs: now() - started, promptVersion: prompt.promptVersion, streamed: false, ttftMs: null }) };
       }
     }
 
@@ -74,8 +104,16 @@ function createCodeGenAgent({ model, modelName = "unknown", provider = "unknown"
     try {
       for (let attempt = 0; attempt <= maxRepairs; attempt += 1) {
         attempts += 1;
-        const reply = await withTimeout(model.invoke(messages, { signal: AbortSignal.timeout(timeoutMs) }), timeoutMs);
-        const text = messageText(reply);
+        const signal = AbortSignal.timeout(timeoutMs);
+        let text;
+        if (useStream) {
+          // ttftMs = time to the first token of the first attempt: how long the user waits before
+          // anything happens. Kept even when the stream later stalls and times out.
+          const onFirstToken = () => { if (ttftMs === null) ttftMs = now() - started; };
+          text = await withTimeout(readStream(model, messages, { signal, onToken, onFirstToken }), timeoutMs);
+        } else {
+          text = messageText(await withTimeout(model.invoke(messages, { signal }), timeoutMs));
+        }
         const source = extractCode(text);
         lastSource = source;
 
