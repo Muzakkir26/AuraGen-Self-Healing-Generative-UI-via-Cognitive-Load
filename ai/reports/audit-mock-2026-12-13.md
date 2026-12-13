@@ -1,6 +1,6 @@
 # Generation audit: mock (mock-wizard-v1)
 
-Run at 2026-12-13T08:19:55.483Z · 3 run(s) per scenario · 21 generations in total
+Run at 2026-12-13T11:10:15.166Z · 3 run(s) per scenario · 21 generations in total
 
 > **Mock provider.** This run tests the pipeline (prompt → extract → validate → compile), not LLM quality.
 > Run again with `LLM_PROVIDER=openai` for real model numbers.
@@ -11,7 +11,7 @@ Run at 2026-12-13T08:19:55.483Z · 3 run(s) per scenario · 21 generations in to
 | Valid after one repair | 100% |
 | Rejected (falls back to static wizard) | 0 |
 | Errors (timeout / LLM failure) | 0 |
-| Latency mean / p95 / max | 12 / 12 / 110 ms |
+| Latency mean / p95 / max | 15 / 20 / 167 ms |
 
 ## By scenario
 

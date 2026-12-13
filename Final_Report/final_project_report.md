@@ -183,23 +183,30 @@ The defect reproduction runner was executed on 28 November 2026.
 
 ## 6. Project Artifacts & Presentation Support
 
-All project documentation, test harnesses, bug logs, and presentation assets are centralized within the QA workspace:
+All project documentation, test harnesses, defect records, evaluation evidence, and presentation assets are organized within the repository:
 
-| Asset / Deliverable | Location | Description |
+| Asset / Deliverable | Verified Repository Location | Description |
 | :--- | :--- | :--- |
-| **Comprehensive Test Matrix** | `01_test_cases/test_matrix.md` | 27 specification entries mapped across 4 quadrants. |
-| **Automated Test Runner** | `01_test_cases/run_all_tests.py` | Standalone Python master test runner (29 tests). |
-| **Bug Tracker & Defect Log** | `02_bug_reproduction/bug_tracker.md` | Complete log of BUG-001 through BUG-008. |
-| **Reproduction Scripts** | `02_bug_reproduction/repro_scripts/` | MRE scripts for bugs 001, 002, 004, 005, and 007. |
-| **RCA Postmortems** | `02_bug_reproduction/rca_reports/` | Detailed 5-Whys and CAPA reports for all critical defects. |
-| **Empirical Benchmarks** | `03_evaluation_results/benchmarks_and_metrics.md` | Statistical evaluation and Core Web Vitals report. |
-| **Architecture Specifications** | `04_technical_docs/architecture/` | Full architecture documentation with Mermaid sequence & flowcharts. |
-| **OpenAPI & JSON Schemas** | `04_technical_docs/api_specs/` | OpenAPI 3.1 contract and AST component schemas. |
-| **Setup & Operational Runbook** | `04_technical_docs/runbooks/` | Complete operational instructions for developers and QA. |
-| **Presentation Slide Deck** | `05_reports_and_presentations/slides_outline.md` | 16-slide script with visual layouts and speaker notes. |
-| **Interactive Presentation UI** | `05_reports_and_presentations/presentation.html` | Standalone browser-executable presentation deck. |
+| **Test Plan & Requirements Traceability** | `Test_Plan/` | Test strategy, test plan, and requirement traceability matrix. |
+| **Test Case Repository** | `Test_Cases/` | Normal, edge, invalid, and failure test cases in CSV and Excel formats. |
+| **Automated QA Master Runner** | `run_auragen_suite.py` | Executes the 17-phase Member-04 QA verification workflow. |
+| **Functional Testing** | `Functional_Testing/` | Cognitive engine and scoring calibration tests. |
+| **API & Schema Testing** | `API_Schema_Testing/` | API/schema validation and cross-team contract tests. |
+| **UI, Responsive & Accessibility Testing** | `UI_Responsive_Testing/` | Form-state retention, responsive behavior, and accessibility checks. |
+| **Failure, Fallback & Security Testing** | `Failure_Fallback_Testing/` | Failure recovery, WebSocket failover, and AI security fuzz tests. |
+| **Integration Testing** | `Integration_Testing/` | Real-module integration test suite and supporting documentation. |
+| **Bug Tracker & Defect Log** | `Bug_Reports/bug_tracker.md` | Records BUG-001 through BUG-010, all marked resolved and verified. |
+| **Bug Reproduction Scripts** | `Bug_Reports/repro_scripts/` | Reproduction scripts for BUG-001, 002, 004, 005, and 007. |
+| **Performance Evaluation** | `Performance_Evaluation/` | Benchmark methodology, metrics, and evaluation scripts. |
+| **Execution Logs & Verification Evidence** | `Test_Logs/` | JSON/text execution logs and latest verification report. |
+| **Score Spike Evidence** | `docs/evidence/` | Score-spike timeline, chart, and supporting report. |
+| **API & Developer Documentation** | `docs/` | API documentation, backend setup, frontend guidance, and contracts. |
+| **UI Healing Demonstration** | `scripts/demo-heal-ui.js` | Script for demonstrating the UI healing workflow. |
+| **Score Validation Script** | `scripts/validate-score-spike.js` | Validates cognitive score spike and recovery behavior. |
+| **Final Technical Report** | `Final_Report/final_project_report.md` | Consolidated project evaluation and QA findings. |
+| **Interactive Presentation** | `Final_Report/presentation_deck.html` | Browser-based presentation deck. |
+| **Presentation Speaker Notes** | `Final_Report/slides_speaker_notes.md` | Supporting presentation script and speaker notes. |
 
----
 
 ## 7. Strategic Recommendations & Roadmap
 

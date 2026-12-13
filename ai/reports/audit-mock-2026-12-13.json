@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-13T08:19:55.483Z",
+  "generatedAt": "2026-12-13T11:10:15.166Z",
   "provider": "mock",
   "model": "mock-wizard-v1",
   "isMock": true,
@@ -11,9 +11,9 @@
     "rejected": 0,
     "errors": 0,
     "latencyMs": {
-      "mean": 12,
-      "p95": 12,
-      "max": 110
+      "mean": 15,
+      "p95": 20,
+      "max": 167
     }
   },
   "violationCounts": {},
@@ -60,7 +60,7 @@
       "run": 1,
       "status": "ok",
       "attempts": 1,
-      "latencyMs": 110,
+      "latencyMs": 167,
       "violations": [],
       "error": null
     },
@@ -69,7 +69,7 @@
       "run": 2,
       "status": "ok",
       "attempts": 1,
-      "latencyMs": 10,
+      "latencyMs": 20,
       "violations": [],
       "error": null
     },
@@ -78,22 +78,13 @@
       "run": 3,
       "status": "ok",
       "attempts": 1,
-      "latencyMs": 12,
+      "latencyMs": 9,
       "violations": [],
       "error": null
     },
     {
       "scenario": "text: PAN Number",
       "run": 1,
-      "status": "ok",
-      "attempts": 1,
-      "latencyMs": 6,
-      "violations": [],
-      "error": null
-    },
-    {
-      "scenario": "text: PAN Number",
-      "run": 2,
       "status": "ok",
       "attempts": 1,
       "latencyMs": 11,
@@ -102,7 +93,25 @@
     },
     {
       "scenario": "text: PAN Number",
+      "run": 2,
+      "status": "ok",
+      "attempts": 1,
+      "latencyMs": 9,
+      "violations": [],
+      "error": null
+    },
+    {
+      "scenario": "text: PAN Number",
       "run": 3,
+      "status": "ok",
+      "attempts": 1,
+      "latencyMs": 5,
+      "violations": [],
+      "error": null
+    },
+    {
+      "scenario": "date: Date of birth",
+      "run": 1,
       "status": "ok",
       "attempts": 1,
       "latencyMs": 7,
@@ -111,7 +120,7 @@
     },
     {
       "scenario": "date: Date of birth",
-      "run": 1,
+      "run": 2,
       "status": "ok",
       "attempts": 1,
       "latencyMs": 6,
@@ -120,6 +129,24 @@
     },
     {
       "scenario": "date: Date of birth",
+      "run": 3,
+      "status": "ok",
+      "attempts": 1,
+      "latencyMs": 7,
+      "violations": [],
+      "error": null
+    },
+    {
+      "scenario": "number: Annual income",
+      "run": 1,
+      "status": "ok",
+      "attempts": 1,
+      "latencyMs": 6,
+      "violations": [],
+      "error": null
+    },
+    {
+      "scenario": "number: Annual income",
       "run": 2,
       "status": "ok",
       "attempts": 1,
@@ -128,38 +155,11 @@
       "error": null
     },
     {
-      "scenario": "date: Date of birth",
-      "run": 3,
-      "status": "ok",
-      "attempts": 1,
-      "latencyMs": 6,
-      "violations": [],
-      "error": null
-    },
-    {
-      "scenario": "number: Annual income",
-      "run": 1,
-      "status": "ok",
-      "attempts": 1,
-      "latencyMs": 6,
-      "violations": [],
-      "error": null
-    },
-    {
-      "scenario": "number: Annual income",
-      "run": 2,
-      "status": "ok",
-      "attempts": 1,
-      "latencyMs": 6,
-      "violations": [],
-      "error": null
-    },
-    {
       "scenario": "number: Annual income",
       "run": 3,
       "status": "ok",
       "attempts": 1,
-      "latencyMs": 9,
+      "latencyMs": 8,
       "violations": [],
       "error": null
     },
@@ -177,7 +177,7 @@
       "run": 2,
       "status": "ok",
       "attempts": 1,
-      "latencyMs": 5,
+      "latencyMs": 6,
       "violations": [],
       "error": null
     },
@@ -186,7 +186,7 @@
       "run": 3,
       "status": "ok",
       "attempts": 1,
-      "latencyMs": 5,
+      "latencyMs": 7,
       "violations": [],
       "error": null
     },
@@ -195,7 +195,7 @@
       "run": 1,
       "status": "ok",
       "attempts": 1,
-      "latencyMs": 5,
+      "latencyMs": 7,
       "violations": [],
       "error": null
     },
@@ -204,7 +204,7 @@
       "run": 2,
       "status": "ok",
       "attempts": 1,
-      "latencyMs": 10,
+      "latencyMs": 11,
       "violations": [],
       "error": null
     },
@@ -222,7 +222,7 @@
       "run": 1,
       "status": "ok",
       "attempts": 1,
-      "latencyMs": 6,
+      "latencyMs": 5,
       "violations": [],
       "error": null
     },
@@ -231,7 +231,7 @@
       "run": 2,
       "status": "ok",
       "attempts": 1,
-      "latencyMs": 6,
+      "latencyMs": 5,
       "violations": [],
       "error": null
     },
@@ -240,7 +240,7 @@
       "run": 3,
       "status": "ok",
       "attempts": 1,
-      "latencyMs": 9,
+      "latencyMs": 7,
       "violations": [],
       "error": null
     }
