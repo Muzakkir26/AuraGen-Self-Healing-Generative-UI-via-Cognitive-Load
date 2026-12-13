@@ -24,6 +24,8 @@ This bug tracking repository documents all software defects, regressions, archit
 | **BUG-006** | **P2 - Medium** | Telemetry Client | In-memory telemetry buffer memory leak on prolonged WebSocket disconnect | **RESOLVED & VERIFIED** | Resource Stability |
 | **BUG-007** | **P1 - High** | Fallback Engine | Blank screen crash on unrecognized generative component token in AST | **RESOLVED & VERIFIED** | Fallback Resilience |
 | **BUG-008** | **P2 - Medium** | DOM Patching Engine | Excessive Cumulative Layout Shift ($\text{CLS} = 0.38$) during Accordion heal | **RESOLVED & VERIFIED** | Core Web Vitals ($\text{CLS} \le 0.1$) |
+| **BUG-009** | **P3 - Low** | Backend Test Suite | Pipeline test expected a calm score of 0 for input that the documented formula scores 12; file was not run by `test:server` | **RESOLVED & VERIFIED** | Test correctness |
+| **BUG-010** | **P2 - Medium** | Backend / Streaming | Form page called `/api/heal-ui/stream`, which `main` did not serve, so every request silently fell back to the non-streamed route | **RESOLVED & VERIFIED** | Latency (Week 4) |
 
 ---
 
@@ -222,3 +224,21 @@ Sudden content displacement; recorded $\text{CLS} = 0.38$.
 
 #### Fix & Verification:
 Added CSS height preservation and transitional skeleton placeholder during DOM patching. Reduced CLS to $0.032$.
+
+---
+
+### BUG-009: Calm-score assertion contradicts the scoring formula
+- **Severity**: P3 - Low · **Subsystem**: `server/tests/pipelineTest.js`
+- **Found**: 13 December 2026, final verification run.
+- **Symptom**: `node server/tests/pipelineTest.js` failed with `12 !== 0` on `calculateScore(20, 1, 0)`. The file was outside the `test:server` glob, so CI never ran it.
+- **Root cause**: The test expected 0, but the documented formula gives 5 points for speed (20 px/s) and 7 for a 1 s pause. The formula was right and the test was wrong.
+- **Fix**: The test now checks that idle input scores 0 and light activity scores 12 (< 70 trigger). `server/tests/*.js` was added to `test:server`.
+- **Verification**: `npm run test:server` 47 / 47.
+
+### BUG-010: Streamed heal route missing on `main`
+- **Severity**: P2 - Medium · **Subsystem**: `server/routes/healUiRoute.js`, `src/lib/healUi.ts`
+- **Found**: 13 December 2026, final verification run.
+- **Symptom**: The form page posted to `/api/heal-ui/stream`. `main` had no such route, so the client got 404 and fell back to `POST /api/heal-ui` every time. No progress was shown while the wizard was generated.
+- **Root cause**: The SSE route lived on an unmerged branch.
+- **Fix**: Merged the SSE route (`score`, `progress`, `result`, `error` events) into `main`. Its event names match the client parser.
+- **Verification**: `server/test/healUiStream.test.js` (8 tests), `src/lib/__tests__/healUiStream.test.ts` (live run against the route), demo passed.
