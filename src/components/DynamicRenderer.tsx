@@ -1,148 +1,541 @@
 'use client';
 
 /**
- * DynamicRenderer: mounts the wizard the backend generated for the field the user is stuck on.
+ * DynamicRenderer: mounts the server-validated AI-generated wizard (`ui.generated`),
+ * shows a live streaming progress bar while the AI writes the UI, animates smoothly
+ * with Framer Motion, and falls back safely if loading or rendering fails.
  *
- * Input is the `ui` message from POST /api/heal-ui (docs/contracts.md §5–6, §9):
- *  - `ui.generated`: `compiled` was already checked by the AST validator on the server.
- *    It is loaded with the shared runtime (ai/runtime/loadComponent.js), which only gives the code
- *    the approved components and hooks, and passes every banned global (window, fetch, ...) as undefined.
- *  - `ui.fallback`, a load error or a render error: a static help panel, so the form keeps working.
- *
- * Values the user already typed are kept: the wizard starts from the page's current values,
- * with the server's `initialValues` filling only empty fields.
+ * Also supports declarative approved JSON schemas (`schema`) for local guided help.
  */
 
 import React, { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles, X } from 'lucide-react';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Lightbulb,
+  Sparkles,
+  Wand2,
+  X,
+} from 'lucide-react';
 import { approvedScope } from '@/components/generated/approvedComponents';
-import type { FieldValues, UiMessage } from '@/lib/healUi';
-import { fieldLabel } from '@/lib/formFields';
+import { Badge, type BadgeProps } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { ProgressBar } from '@/components/ui/ProgressBar';
+import { getFieldHelp } from '@/lib/fieldHelp';
+import type { FieldValues, HealUiProgress, UiMessage } from '@/lib/healUi';
 // Shared with the AI layer, so the browser and the server agree on the runtime parameters.
 import { loadGeneratedComponent, startingValues, applyChange } from '../../ai/runtime/loadComponent';
 
-export interface DynamicRendererProps {
-  ui: UiMessage | null;
-  /** Current form values on the page (newer than what the server saw). */
-  currentValues?: FieldValues;
-  /** Called with the wizard's values when the user finishes it. */
-  onSubmit?: (values: FieldValues) => void;
-  /** Called when the user closes the wizard or the fallback panel. */
-  onDismiss?: () => void;
-  /** Show a placeholder instead of the generated code (UI development without the backend). */
-  mock?: boolean;
-  /** The backend is still preparing help for this field: show a loading panel. */
-  pendingFieldId?: string | null;
-  /** Live progress shown under the loading panel (e.g. a HealProgressPanel for the streamed request). */
-  pendingStatus?: ReactNode;
+const MORPH_TRANSITION = {
+  duration: 0.18,
+  ease: [0.22, 1, 0.36, 1] as const,
+};
+
+export const APPROVED_COMPONENT_TYPES = [
+  'helpBox',
+  'wizard',
+  'wizardStep',
+  'textField',
+  'numberField',
+  'selectField',
+  'checkbox',
+  'card',
+  'stack',
+  'helpText',
+  'badge',
+  'button',
+  'progressBar',
+] as const;
+
+export type ApprovedComponentType = (typeof APPROVED_COMPONENT_TYPES)[number];
+
+export interface HelpBoxNode {
+  type: 'helpBox';
+  field: string;
+  text: string;
+  title?: string;
+  example?: string;
+  actionLabel?: string;
 }
 
-class ErrorBoundary extends React.Component<{ fallback: ReactNode; children?: ReactNode }, { hasError: boolean }> {
+export interface WizardNode {
+  type: 'wizard';
+  field: string;
+  title?: string;
+  text?: string;
+  example?: string;
+  children: ApprovedUiNode[];
+}
+
+export interface WizardStepNode {
+  type: 'wizardStep';
+  title: string;
+  description?: string;
+  children: ApprovedUiNode[];
+}
+
+export interface TextFieldNode {
+  type: 'textField';
+  id: string;
+  label: string;
+  placeholder?: string;
+  help?: string;
+}
+
+export interface NumberFieldNode {
+  type: 'numberField';
+  id: string;
+  label: string;
+  placeholder?: string;
+  help?: string;
+}
+
+export interface SelectFieldNode {
+  type: 'selectField';
+  id: string;
+  label: string;
+  options: string[];
+}
+
+export interface CheckboxNode {
+  type: 'checkbox';
+  id: string;
+  label: string;
+}
+
+export interface CardNode {
+  type: 'card';
+  title?: string;
+  children: ApprovedUiNode[];
+}
+
+export interface StackNode {
+  type: 'stack';
+  gap: 'sm' | 'md';
+  children: ApprovedUiNode[];
+}
+
+export interface HelpTextNode {
+  type: 'helpText';
+  text: string;
+}
+
+export interface BadgeNode {
+  type: 'badge';
+  text: string;
+  variant: NonNullable<BadgeProps['variant']>;
+}
+
+export interface ButtonNode {
+  type: 'button';
+  label: string;
+  action: 'fill-example' | 'dismiss';
+  field?: string;
+  value?: string;
+  variant: 'primary' | 'secondary' | 'outline';
+}
+
+export interface ProgressBarNode {
+  type: 'progressBar';
+  value: number;
+  label?: string;
+}
+
+export type ApprovedUiNode =
+  | HelpBoxNode
+  | WizardNode
+  | WizardStepNode
+  | TextFieldNode
+  | NumberFieldNode
+  | SelectFieldNode
+  | CheckboxNode
+  | CardNode
+  | StackNode
+  | HelpTextNode
+  | BadgeNode
+  | ButtonNode
+  | ProgressBarNode;
+
+export interface DynamicRendererProps {
+  /** Server-validated AI UI message from POST /api/heal-ui or /api/heal-ui/stream. */
+  ui?: UiMessage | null;
+  /** Current form values on the page (newer than what the server saw). */
+  currentValues?: FieldValues;
+  /** Called with the AI-generated wizard's values when the user finishes it. */
+  onSubmit?: (values: FieldValues) => void;
+  /** Field currently being generated by the AI: shows live progress bar while writing. */
+  pendingFieldId?: string | null;
+  /** Live SSE progress counts emitted while the AI model streams the UI. */
+  generationProgress?: HealUiProgress | null;
+  /** Optional declarative JSON schema of approved components. */
+  schema?: unknown;
+  /** Optional cognitive score (used when threshold gating is enabled). */
+  cognitiveScore?: number;
+  /** Optional threshold; if provided and cognitiveScore < threshold, hides the panel. */
+  threshold?: number;
+  /** Target form field ID for static fallback wizard context. */
+  targetField?: string;
+  /** Current value typed on the form for the target field. */
+  currentValue?: string;
+  /** Friendly loading state while requesting guided help. */
+  isLoading?: boolean;
+  /** Explicit fallback reason to display the static fallback UI & wizard. */
+  fallbackReason?: string;
+  /** Called when a user applies a sample or edited value in the schema/fallback wizard. */
+  onFillExample?: (field: string, value: string) => void;
+  /** Optional handler to morph into full-focus step-by-step wizard mode. */
+  onOpenWizardMode?: () => void;
+  /** Called when the user closes the guided UI or fallback panel. */
+  onDismiss?: () => void;
+  /** Show a static placeholder for UI development without the backend. */
+  mock?: boolean;
+}
+
+const BADGE_VARIANTS = new Set<NonNullable<BadgeProps['variant']>>([
+  'neutral',
+  'success',
+  'warning',
+  'danger',
+  'info',
+  'purple',
+]);
+
+const BUTTON_VARIANTS = new Set<'primary' | 'secondary' | 'outline'>([
+  'primary',
+  'secondary',
+  'outline',
+]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function asNonEmptyString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim().length > 0 ? value : null;
+}
+
+function asOptionalString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+/**
+ * Strictly validates and sanitizes an incoming JSON UI schema.
+ * Only approved component types and allowlisted props are retained; unknown props are ignored.
+ * Returns null if the schema is invalid.
+ */
+export function sanitizeUiSchema(raw: unknown, depth = 0): ApprovedUiNode | null {
+  if (depth > 8 || !isPlainObject(raw)) {
+    return null;
+  }
+
+  const nodeType = raw.type;
+  if (typeof nodeType !== 'string') {
+    return null;
+  }
+
+  switch (nodeType) {
+    case 'helpBox': {
+      const field = asNonEmptyString(raw.field);
+      const text = asNonEmptyString(raw.text);
+      if (!field || !text) return null;
+      return {
+        type: 'helpBox',
+        field,
+        text,
+        title: asOptionalString(raw.title),
+        example: asOptionalString(raw.example),
+        actionLabel: asOptionalString(raw.actionLabel),
+      };
+    }
+
+    case 'wizard': {
+      const field = asNonEmptyString(raw.field);
+      if (!field) return null;
+      const rawChildren = raw.children === undefined ? [] : raw.children;
+      if (!Array.isArray(rawChildren)) return null;
+      const children: ApprovedUiNode[] = [];
+      for (const child of rawChildren) {
+        const sanitizedChild = sanitizeUiSchema(child, depth + 1);
+        if (!sanitizedChild) return null;
+        children.push(sanitizedChild);
+      }
+      return {
+        type: 'wizard',
+        field,
+        title: asOptionalString(raw.title),
+        text: asOptionalString(raw.text),
+        example: asOptionalString(raw.example),
+        children,
+      };
+    }
+
+    case 'wizardStep': {
+      const title = asNonEmptyString(raw.title);
+      if (!title) return null;
+      const rawChildren = raw.children === undefined ? [] : raw.children;
+      if (!Array.isArray(rawChildren)) return null;
+      const children: ApprovedUiNode[] = [];
+      for (const child of rawChildren) {
+        const sanitizedChild = sanitizeUiSchema(child, depth + 1);
+        if (!sanitizedChild) return null;
+        children.push(sanitizedChild);
+      }
+      return {
+        type: 'wizardStep',
+        title,
+        description: asOptionalString(raw.description),
+        children,
+      };
+    }
+
+    case 'textField': {
+      const id = asNonEmptyString(raw.id);
+      const label = asNonEmptyString(raw.label);
+      if (!id || !label) return null;
+      return {
+        type: 'textField',
+        id,
+        label,
+        placeholder: asOptionalString(raw.placeholder),
+        help: asOptionalString(raw.help),
+      };
+    }
+
+    case 'numberField': {
+      const id = asNonEmptyString(raw.id);
+      const label = asNonEmptyString(raw.label);
+      if (!id || !label) return null;
+      return {
+        type: 'numberField',
+        id,
+        label,
+        placeholder: asOptionalString(raw.placeholder),
+        help: asOptionalString(raw.help),
+      };
+    }
+
+    case 'selectField': {
+      const id = asNonEmptyString(raw.id);
+      const label = asNonEmptyString(raw.label);
+      if (!id || !label || !Array.isArray(raw.options)) return null;
+      const options = raw.options.filter((opt): opt is string => typeof opt === 'string' && opt.length > 0);
+      if (options.length === 0) return null;
+      return {
+        type: 'selectField',
+        id,
+        label,
+        options,
+      };
+    }
+
+    case 'checkbox': {
+      const id = asNonEmptyString(raw.id);
+      const label = asNonEmptyString(raw.label);
+      if (!id || !label) return null;
+      return {
+        type: 'checkbox',
+        id,
+        label,
+      };
+    }
+
+    case 'helpText': {
+      const text = asNonEmptyString(raw.text);
+      if (!text) return null;
+      return {
+        type: 'helpText',
+        text,
+      };
+    }
+
+    case 'badge': {
+      const text = asNonEmptyString(raw.text);
+      if (!text) return null;
+      const rawVariant = typeof raw.variant === 'string' ? raw.variant : 'info';
+      const variant = BADGE_VARIANTS.has(rawVariant as NonNullable<BadgeProps['variant']>)
+        ? (rawVariant as NonNullable<BadgeProps['variant']>)
+        : 'info';
+      return {
+        type: 'badge',
+        text,
+        variant,
+      };
+    }
+
+    case 'button': {
+      const label = asNonEmptyString(raw.label);
+      if (!label) return null;
+      const action = raw.action === 'fill-example' ? 'fill-example' : 'dismiss';
+      const rawVariant = typeof raw.variant === 'string' ? raw.variant : 'primary';
+      const variant = BUTTON_VARIANTS.has(rawVariant as 'primary' | 'secondary' | 'outline')
+        ? (rawVariant as 'primary' | 'secondary' | 'outline')
+        : 'primary';
+      return {
+        type: 'button',
+        label,
+        action,
+        field: asOptionalString(raw.field),
+        value: asOptionalString(raw.value),
+        variant,
+      };
+    }
+
+    case 'progressBar': {
+      if (typeof raw.value !== 'number' || Number.isNaN(raw.value)) {
+        return null;
+      }
+      return {
+        type: 'progressBar',
+        value: Math.min(100, Math.max(0, raw.value)),
+        label: asOptionalString(raw.label),
+      };
+    }
+
+    case 'card':
+    case 'stack': {
+      const rawChildren = raw.children === undefined ? [] : raw.children;
+      if (!Array.isArray(rawChildren)) return null;
+      const children: ApprovedUiNode[] = [];
+      for (const child of rawChildren) {
+        const sanitizedChild = sanitizeUiSchema(child, depth + 1);
+        if (!sanitizedChild) return null;
+        children.push(sanitizedChild);
+      }
+
+      if (nodeType === 'card') {
+        return {
+          type: 'card',
+          title: asOptionalString(raw.title),
+          children,
+        };
+      }
+
+      return {
+        type: 'stack',
+        gap: raw.gap === 'sm' ? 'sm' : 'md',
+        children,
+      };
+    }
+
+    default:
+      return null;
+  }
+}
+
+class ErrorBoundary extends React.Component<
+  { fallback: ReactNode; children?: ReactNode },
+  { hasError: boolean }
+> {
   state = { hasError: false };
+
   static getDerivedStateFromError() {
     return { hasError: true };
   }
+
   componentDidCatch(error: unknown) {
     console.error('DynamicRenderer: generated component crashed', error);
   }
+
   render() {
     return this.state.hasError ? this.props.fallback : this.props.children;
   }
 }
 
-function FallbackPanel({ fieldId, reason, onDismiss }: { fieldId: string; reason: string; onDismiss?: () => void }) {
-  return (
-    <div role="status" data-testid="heal-fallback" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-      <p className="font-semibold">Need a hand with this field?</p>
-      <p className="mt-1">
-        Take your time with <strong>{fieldLabel(fieldId)}</strong>. The hint under the field explains what to enter, and
-        everything you have typed so far is saved.
-      </p>
-      <p className="mt-1 text-xs text-amber-700">Guided help isn&apos;t available right now ({reason}).</p>
-      {onDismiss && (
-        <button type="button" onClick={onDismiss} className="mt-3 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold">
-          Close
-        </button>
-      )}
-    </div>
-  );
-}
-
-function GeneratedWizard({
-  compiled,
-  ui,
-  currentValues,
-  onSubmit,
-  onDismiss,
+/** Shown while POST /api/heal-ui/stream or /api/heal-ui is writing the UI. */
+function PendingPanel({
+  fieldId,
+  progress,
 }: {
-  compiled: string;
-  ui: UiMessage;
-  currentValues?: FieldValues;
-  onSubmit?: (values: FieldValues) => void;
-  onDismiss?: () => void;
+  fieldId: string;
+  progress?: HealUiProgress | null;
 }) {
-  const loaded = useMemo(() => {
-    try {
-      return { Component: loadGeneratedComponent(compiled, approvedScope) as React.ComponentType<any>, error: null };
-    } catch (err) {
-      console.error('DynamicRenderer: could not load generated component', err);
-      return { Component: null, error: err instanceof Error ? err.message : String(err) };
-    }
-  }, [compiled]);
+  const help = getFieldHelp(fieldId);
+  const [estimatedPct, setEstimatedPct] = useState<number>(15);
 
-  const [values, setValues] = useState<FieldValues>(() => startingValues(ui, currentValues || {}) as FieldValues);
+  useEffect(() => {
+    setEstimatedPct(15);
+    const timer = setInterval(() => {
+      setEstimatedPct((prev) => (prev >= 85 ? 85 : prev + 7));
+    }, 180);
+    return () => clearInterval(timer);
+  }, [fieldId]);
 
-  const fallback = <FallbackPanel fieldId={ui.targetFieldId} reason="render-error" onDismiss={onDismiss} />;
-  if (!loaded.Component) return <FallbackPanel fieldId={ui.targetFieldId} reason="load-error" onDismiss={onDismiss} />;
-  const Generated = loaded.Component;
+  const streamPct = progress
+    ? Math.min(95, Math.max(18, Math.round(18 + (progress.chars / 1200) * 77)))
+    : estimatedPct;
+  const pct = progress ? Math.max(estimatedPct, streamPct) : estimatedPct;
 
   return (
-    <ErrorBoundary fallback={fallback}>
-      <Generated
-        values={values}
-        onChange={(fieldId: string, value: FieldValues[string]) => setValues((prev) => applyChange(prev, fieldId, value) as FieldValues)}
-        onSubmit={() => onSubmit?.(values)}
+    <div
+      role="status"
+      aria-live="polite"
+      data-testid="heal-pending"
+      className="space-y-3"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-slate-800">
+          AI is writing guided help for <strong>{help.title}</strong>…
+        </p>
+        <span className="text-xs font-mono font-semibold text-indigo-700" data-testid="heal-pending-pct">
+          {pct}%
+        </span>
+      </div>
+
+      <ProgressBar
+        value={pct}
+        colorScheme="blue"
+        size="md"
+        showValueText={false}
+        aria-label="Generating AI user interface"
       />
-    </ErrorBoundary>
-  );
-}
 
-/** Shown while POST /api/heal-ui is generating the wizard. */
-function PendingPanel({ fieldId }: { fieldId: string }) {
-  return (
-    <div role="status" aria-live="polite" data-testid="heal-pending" className="space-y-3">
-      <p className="text-sm text-slate-600">
-        Preparing a short guide for <strong>{fieldLabel(fieldId)}</strong>…
-      </p>
-      <div className="space-y-2" aria-hidden="true">
-        <div className="h-3 w-2/3 animate-pulse rounded bg-indigo-100" />
-        <div className="h-3 w-1/2 animate-pulse rounded bg-indigo-100/80" />
-        <div className="h-9 w-full animate-pulse rounded-lg bg-slate-100" />
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+        <span>Validating safety rules before mounting…</span>
+        {progress ? (
+          <span className="font-mono text-[11px] text-indigo-700" data-testid="heal-stream-stats">
+            {progress.tokens} tokens · {progress.chars} chars · {(progress.elapsedMs / 1000).toFixed(1)}s
+          </span>
+        ) : (
+          <span className="text-[11px] text-slate-600">Estimated progress · your typed inputs stay saved</span>
+        )}
       </div>
     </div>
   );
 }
 
-function AssistShell({ fieldId, onDismiss, children }: { fieldId: string; onDismiss?: () => void; children: ReactNode }) {
+function AssistShell({
+  fieldId,
+  onDismiss,
+  children,
+}: {
+  fieldId: string;
+  onDismiss?: () => void;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLDivElement>(null);
-  // Bring the panel into view when it opens; the stuck field may be further down the page.
+  const help = getFieldHelp(fieldId);
+
   useEffect(() => {
     ref.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
   }, []);
+
   return (
     <div
       ref={ref}
       data-testid="dynamic-renderer"
       className="overflow-hidden rounded-[20px] border border-indigo-200 bg-white shadow-[0_16px_40px_rgba(64,56,168,.12)]"
     >
-      <div className="flex items-center justify-between gap-3 border-b border-indigo-100 bg-gradient-to-r from-indigo-50 via-white to-white px-5 py-3">
-        <div className="flex items-center gap-2.5">
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white">
+      <div className="flex items-center justify-between gap-3 border-b border-indigo-100 bg-gradient-to-r from-indigo-50 via-white to-white px-4 py-3 sm:px-5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white">
             <Sparkles className="h-3.5 w-3.5" />
           </span>
-          <div>
+          <div className="min-w-0">
             <p className="text-xs font-bold text-slate-900">AuraGen Assist</p>
-            <p className="text-[11px] text-slate-500">Guided help for {fieldLabel(fieldId)}</p>
+            <p className="text-[11px] text-slate-600 truncate">Guided help for {help.title}</p>
           </div>
         </div>
         {onDismiss && (
@@ -150,53 +543,691 @@ function AssistShell({ fieldId, onDismiss, children }: { fieldId: string; onDism
             type="button"
             onClick={onDismiss}
             aria-label="Close guided help"
-            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+            className="rounded-lg p-1.5 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
             <X className="h-4 w-4" />
           </button>
         )}
       </div>
-      <div className="p-5">{children}</div>
+      <div className="p-4 sm:p-5">{children}</div>
     </div>
   );
 }
 
-export function DynamicRenderer({ ui, currentValues, onSubmit, onDismiss, mock = false, pendingFieldId, pendingStatus }: DynamicRendererProps) {
-  if (mock) {
-    return (
-      <div className="rounded border bg-gray-100 p-4">
-        <h3 className="text-lg font-bold">Mock Component</h3>
-        <p>This is a placeholder when mock mode is active.</p>
+function StaticGuidedWizard({
+  fieldId,
+  initialValue,
+  title,
+  explanation,
+  example,
+  extraSteps,
+  onApply,
+  onDismiss,
+}: {
+  fieldId: string;
+  initialValue: string;
+  title: string;
+  explanation: string;
+  example: string;
+  extraSteps?: React.ReactNode[];
+  onApply?: (field: string, value: string) => void;
+  onDismiss?: () => void;
+}) {
+  const [step, setStep] = useState<number>(0);
+  const [draftValue, setDraftValue] = useState<string>(initialValue || '');
+
+  useEffect(() => {
+    setDraftValue(initialValue || '');
+  }, [initialValue, fieldId]);
+
+  const totalSteps = 2;
+
+  return (
+    <div
+      role="region"
+      aria-live="polite"
+      aria-label={`Step-by-step guided wizard for ${title}`}
+      data-testid="guided-wizard"
+      className="space-y-4"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Wand2 className="h-4 w-4 text-indigo-600 flex-shrink-0" />
+          <h3 className="text-sm font-bold text-slate-900">{title}</h3>
+        </div>
+        <span className="text-[11px] font-semibold text-indigo-700">
+          Step {step + 1} of {totalSteps}
+        </span>
       </div>
-    );
-  }
-  if (!ui) {
-    if (!pendingFieldId) return null;
+
+      <ProgressBar value={((step + 1) / totalSteps) * 100} colorScheme="blue" size="sm" showValueText={false} />
+
+      <AnimatePresence mode="wait" initial={false}>
+        {step === 0 ? (
+          <motion.div
+            key="wizard-step-1"
+            initial={{ opacity: 0, x: -6 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 6 }}
+            transition={MORPH_TRANSITION}
+            className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2"
+          >
+            <p className="text-xs font-semibold text-slate-800">Step 1: What this field needs</p>
+            <p className="text-xs leading-relaxed text-slate-600">{explanation}</p>
+            <p className="text-xs text-slate-600">
+              Valid example:{' '}
+              <code className="rounded bg-white px-1.5 py-0.5 font-mono text-indigo-800 border border-indigo-200">
+                {example}
+              </code>
+            </p>
+            {extraSteps && extraSteps.length > 0 && <div className="pt-1 space-y-2">{extraSteps}</div>}
+          </motion.div>
+        ) : (
+          <motion.div
+            key="wizard-step-2"
+            initial={{ opacity: 0, x: 6 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -6 }}
+            transition={MORPH_TRANSITION}
+            className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3"
+          >
+            <label htmlFor={`wizard-input-${fieldId}`} className="block text-xs font-semibold text-slate-800">
+              Step 2: Enter or review value for <code>{fieldId}</code>
+            </label>
+            {fieldId === 'covenant_compliance' ? (
+              <label className="flex items-center gap-2 text-xs text-slate-700">
+                <input
+                  id={`wizard-input-${fieldId}`}
+                  type="checkbox"
+                  checked={draftValue === 'true'}
+                  onChange={(e) => setDraftValue(e.target.checked ? 'true' : 'false')}
+                  className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                />
+                <span>Confirm Schedule FT-889 demo attestation</span>
+              </label>
+            ) : (
+              <input
+                id={`wizard-input-${fieldId}`}
+                type="text"
+                value={draftValue}
+                onChange={(e) => setDraftValue(e.target.value)}
+                placeholder={example}
+                className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-[#566378] focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+              />
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setDraftValue(example)}
+                leftIcon={<Sparkles className="h-3.5 w-3.5" />}
+              >
+                Use sample ({example})
+              </Button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div className="flex items-center gap-2">
+          {step > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setStep(0)}
+              leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}
+            >
+              Back
+            </Button>
+          )}
+          {onDismiss && (
+            <Button type="button" size="sm" variant="ghost" onClick={onDismiss}>
+              Back to full form
+            </Button>
+          )}
+        </div>
+
+        {step === 0 ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="primary"
+            onClick={() => setStep(1)}
+            rightIcon={<ArrowRight className="h-3.5 w-3.5" />}
+          >
+            Next
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            size="sm"
+            variant="success"
+            onClick={() => onApply?.(fieldId, draftValue || example)}
+            leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />}
+          >
+            Apply &amp; Return
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function FallbackPanel({
+  fieldId,
+  currentValue,
+  reason,
+  onFillExample,
+  onDismiss,
+}: {
+  fieldId: string;
+  currentValue?: string;
+  reason: string;
+  onFillExample?: (field: string, value: string) => void;
+  onDismiss?: () => void;
+}) {
+  const help = getFieldHelp(fieldId);
+  const [showStaticWizard, setShowStaticWizard] = useState<boolean>(false);
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      data-testid="heal-fallback"
+      className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 space-y-3"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-2">
+          <AlertTriangle className="h-4 w-4 text-amber-600 flex-shrink-0 mt-0.5" />
+          <div>
+            <p className="font-semibold">Need a hand with this field?</p>
+            <p className="mt-1 text-xs leading-relaxed text-amber-800">
+              Take your time with <strong>{help.title}</strong> (<code>{help.field}</code>). Everything you have typed so far is saved.
+            </p>
+            <p className="mt-1 text-[11px] text-amber-700">Guided help isn&apos;t available right now ({reason}).</p>
+          </div>
+        </div>
+        {onDismiss && (
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label="Close fallback help"
+            className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+          >
+            Close
+          </button>
+        )}
+      </div>
+
+      {!showStaticWizard ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setShowStaticWizard(true)}
+            className="border-amber-300 bg-white text-amber-950 hover:bg-amber-100"
+            leftIcon={<Wand2 className="h-3.5 w-3.5" />}
+          >
+            Open Static Fallback Wizard
+          </Button>
+          {onFillExample && (
+            <Button
+              type="button"
+              size="sm"
+              variant="primary"
+              onClick={() => onFillExample(help.field, help.example)}
+              leftIcon={<Sparkles className="h-3.5 w-3.5" />}
+            >
+              Fill example ({help.exampleLabel || help.example})
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div className="rounded-xl border border-amber-200 bg-white p-3.5 text-slate-900">
+          <StaticGuidedWizard
+            fieldId={help.field}
+            initialValue={currentValue ?? ''}
+            title={`Static Fallback Wizard: ${help.title}`}
+            explanation={help.explanation}
+            example={help.example}
+            onApply={onFillExample}
+            onDismiss={onDismiss}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Mounts the AST-validated AI-generated wizard from `ui.generated`, inside an ErrorBoundary.
+ * If loading or rendering fails, safely displays FallbackPanel instead.
+ */
+function GeneratedWizard({
+  compiled,
+  ui,
+  currentValues,
+  onSubmit,
+  onFillExample,
+  onDismiss,
+}: {
+  compiled: string;
+  ui: UiMessage;
+  currentValues?: FieldValues;
+  onSubmit?: (values: FieldValues) => void;
+  onFillExample?: (field: string, value: string) => void;
+  onDismiss?: () => void;
+}) {
+  const loaded = useMemo(() => {
+    try {
+      return {
+        Component: loadGeneratedComponent(compiled, approvedScope) as React.ComponentType<{
+          values: FieldValues;
+          onChange: (fieldId: string, value: FieldValues[string]) => void;
+          onSubmit: () => void;
+        }>,
+        error: null,
+      };
+    } catch (err) {
+      console.error('DynamicRenderer: could not load generated component', err);
+      return { Component: null, error: err instanceof Error ? err.message : String(err) };
+    }
+  }, [compiled]);
+
+  const [values, setValues] = useState<FieldValues>(() => startingValues(ui, currentValues || {}) as FieldValues);
+  const currentFieldVal = values[ui.targetFieldId] !== undefined ? String(values[ui.targetFieldId]) : '';
+
+  const fallback = (
+    <FallbackPanel
+      fieldId={ui.targetFieldId}
+      currentValue={currentFieldVal}
+      reason="render-error"
+      onFillExample={onFillExample}
+      onDismiss={onDismiss}
+    />
+  );
+
+  if (!loaded.Component) {
     return (
-      <AssistShell fieldId={pendingFieldId} onDismiss={onDismiss}>
-        <PendingPanel fieldId={pendingFieldId} />
-        {/* Outside the panel's own live region, so screen readers don't announce both at once. */}
-        {pendingStatus && <div className="mt-4">{pendingStatus}</div>}
-      </AssistShell>
+      <FallbackPanel
+        fieldId={ui.targetFieldId}
+        currentValue={currentFieldVal}
+        reason="load-error"
+        onFillExample={onFillExample}
+        onDismiss={onDismiss}
+      />
     );
   }
 
+  const Generated = loaded.Component;
+
   return (
-    <AssistShell fieldId={ui.targetFieldId} onDismiss={onDismiss}>
-      {ui.type === 'ui.generated' ? (
-        // Keyed by componentId so a new wizard starts with fresh state.
-        <GeneratedWizard
-          key={ui.componentId}
-          compiled={ui.compiled}
-          ui={ui}
-          currentValues={currentValues}
-          onSubmit={onSubmit}
-          onDismiss={onDismiss}
-        />
-      ) : (
-        <FallbackPanel fieldId={ui.targetFieldId} reason={ui.reason} onDismiss={onDismiss} />
-      )}
-    </AssistShell>
+    <ErrorBoundary key={ui.type === 'ui.generated' ? ui.componentId : ui.targetFieldId} fallback={fallback}>
+      <Generated
+        values={values}
+        onChange={(fieldId: string, value: FieldValues[string]) =>
+          setValues((prev) => applyChange(prev, fieldId, value) as FieldValues)
+        }
+        onSubmit={() => onSubmit?.(values)}
+      />
+    </ErrorBoundary>
+  );
+}
+
+function renderApprovedNode(
+  node: ApprovedUiNode,
+  key: string,
+  callbacks: {
+    currentValue?: string;
+    onFillExample?: (field: string, value: string) => void;
+    onOpenWizardMode?: () => void;
+    onDismiss?: () => void;
+  }
+): React.ReactNode {
+  switch (node.type) {
+    case 'helpBox':
+      return (
+        <div
+          key={key}
+          role="region"
+          aria-live="polite"
+          aria-label={node.title || `Guided help for ${node.field}`}
+          data-testid={`schema-helpbox-${node.field}`}
+          className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-4 space-y-2.5"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2 text-indigo-950">
+              <Lightbulb className="h-4 w-4 text-indigo-600 flex-shrink-0" />
+              <h3 className="text-sm font-bold">{node.title || `Help with ${node.field}`}</h3>
+            </div>
+            {callbacks.onDismiss && (
+              <button
+                type="button"
+                onClick={callbacks.onDismiss}
+                aria-label="Dismiss guided help"
+                className="rounded-md p-1 text-indigo-500 hover:bg-indigo-100 hover:text-indigo-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+          <p className="text-xs leading-relaxed text-slate-700">{node.text}</p>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            {node.example ? (
+              <span className="text-xs text-slate-600">
+                Example:{' '}
+                <code className="rounded bg-white px-1.5 py-0.5 font-mono text-indigo-800 border border-indigo-200">
+                  {node.example}
+                </code>
+              </span>
+            ) : (
+              <span />
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {callbacks.onOpenWizardMode && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={callbacks.onOpenWizardMode}
+                  leftIcon={<Wand2 className="h-3.5 w-3.5" />}
+                >
+                  Step-by-Step Wizard
+                </Button>
+              )}
+              {node.example && callbacks.onFillExample && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="primary"
+                  onClick={() => callbacks.onFillExample?.(node.field, node.example!)}
+                  leftIcon={<Sparkles className="h-3.5 w-3.5" />}
+                >
+                  {node.actionLabel || 'Fill example'}
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+
+    case 'wizard': {
+      const help = getFieldHelp(node.field);
+      const renderedExtra = node.children.map((child, idx) =>
+        renderApprovedNode(child, `${key}-child-${idx}`, callbacks)
+      );
+      return (
+        <div key={key} className="rounded-2xl border border-indigo-200 bg-white p-4 sm:p-5 shadow-sm">
+          <StaticGuidedWizard
+            fieldId={help.field}
+            initialValue={callbacks.currentValue ?? ''}
+            title={node.title || help.title}
+            explanation={node.text || help.explanation}
+            example={node.example || help.example}
+            extraSteps={renderedExtra}
+            onApply={callbacks.onFillExample}
+            onDismiss={callbacks.onDismiss}
+          />
+        </div>
+      );
+    }
+
+    case 'wizardStep':
+      return (
+        <section key={key} className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+          <h4 className="text-xs font-bold text-slate-900">{node.title}</h4>
+          {node.description && <p className="text-xs text-slate-600">{node.description}</p>}
+          {node.children.map((child, idx) => renderApprovedNode(child, `${key}-${idx}`, callbacks))}
+        </section>
+      );
+
+    case 'textField':
+    case 'numberField':
+      return (
+        <div key={key} className="space-y-1">
+          <label htmlFor={`schema-${node.id}`} className="block text-xs font-semibold text-slate-700">
+            {node.label}
+          </label>
+          <input
+            id={`schema-${node.id}`}
+            type={node.type === 'numberField' ? 'number' : 'text'}
+            placeholder={node.placeholder}
+            aria-describedby={node.help ? `schema-${node.id}-help` : undefined}
+            className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-[#566378] focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+          />
+          {node.help && (
+            <p id={`schema-${node.id}-help`} className="text-[11px] text-slate-600">
+              {node.help}
+            </p>
+          )}
+        </div>
+      );
+
+    case 'selectField':
+      return (
+        <div key={key} className="space-y-1">
+          <label htmlFor={`schema-${node.id}`} className="block text-xs font-semibold text-slate-700">
+            {node.label}
+          </label>
+          <select
+            id={`schema-${node.id}`}
+            className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+          >
+            <option value="">Select…</option>
+            {node.options.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
+              </option>
+            ))}
+          </select>
+        </div>
+      );
+
+    case 'checkbox':
+      return (
+        <label key={key} htmlFor={`schema-${node.id}`} className="flex items-center gap-2 text-xs text-slate-700">
+          <input id={`schema-${node.id}`} type="checkbox" className="h-4 w-4 rounded border-slate-300" />
+          <span>{node.label}</span>
+        </label>
+      );
+
+    case 'card':
+      return (
+        <div key={key} className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
+          {node.title && <h3 className="text-sm font-bold text-slate-900">{node.title}</h3>}
+          {node.children.map((child, idx) => renderApprovedNode(child, `${key}-${idx}`, callbacks))}
+        </div>
+      );
+
+    case 'stack':
+      return (
+        <div key={key} className={`flex flex-col ${node.gap === 'sm' ? 'gap-2' : 'gap-3'}`}>
+          {node.children.map((child, idx) => renderApprovedNode(child, `${key}-${idx}`, callbacks))}
+        </div>
+      );
+
+    case 'helpText':
+      return (
+        <p key={key} className="text-xs leading-relaxed text-slate-600">
+          {node.text}
+        </p>
+      );
+
+    case 'badge':
+      return (
+        <Badge key={key} variant={node.variant} size="sm">
+          {node.text}
+        </Badge>
+      );
+
+    case 'button':
+      return (
+        <Button
+          key={key}
+          type="button"
+          variant={node.variant}
+          size="sm"
+          onClick={() => {
+            if (node.action === 'fill-example' && node.field && node.value !== undefined) {
+              callbacks.onFillExample?.(node.field, node.value);
+            } else {
+              callbacks.onDismiss?.();
+            }
+          }}
+        >
+          {node.label}
+        </Button>
+      );
+
+    case 'progressBar':
+      return (
+        <ProgressBar key={key} value={node.value} label={node.label} colorScheme="auto" size="sm" />
+      );
+  }
+}
+
+export function DynamicRenderer({
+  ui = null,
+  currentValues,
+  onSubmit,
+  pendingFieldId,
+  generationProgress,
+  schema,
+  cognitiveScore,
+  threshold,
+  targetField,
+  currentValue,
+  isLoading = false,
+  fallbackReason,
+  onFillExample,
+  onOpenWizardMode,
+  onDismiss,
+  mock = false,
+}: DynamicRendererProps) {
+  const belowThreshold =
+    typeof threshold === 'number' &&
+    typeof cognitiveScore === 'number' &&
+    cognitiveScore < threshold;
+
+  const hasSchemaInput = schema !== undefined && schema !== null;
+  const sanitized = hasSchemaInput ? sanitizeUiSchema(schema) : null;
+  const effectivePendingField = pendingFieldId || (isLoading ? targetField || 'annual_income' : null);
+
+  let viewKey: string | null = null;
+  if (mock) {
+    viewKey = 'mock';
+  } else if (!belowThreshold) {
+    if (ui) {
+      viewKey = ui.type === 'ui.generated' ? `ui-gen-${ui.componentId}` : `ui-fallback-${ui.targetFieldId}-${ui.reason}`;
+    } else if (effectivePendingField) {
+      viewKey = `pending-${effectivePendingField}`;
+    } else if (fallbackReason) {
+      viewKey = `fallback-${fallbackReason}`;
+    } else if (hasSchemaInput && sanitized === null) {
+      viewKey = 'fallback-invalid-schema';
+    } else if (sanitized) {
+      viewKey = `schema-${sanitized.type}-${'field' in sanitized ? sanitized.field : 'root'}`;
+    }
+  }
+
+  const resolvedField =
+    ui?.targetFieldId ||
+    effectivePendingField ||
+    targetField ||
+    (sanitized && 'field' in sanitized ? sanitized.field : undefined) ||
+    'annual_income';
+
+  const resolvedCurrentValue =
+    currentValue ??
+    (currentValues && resolvedField in currentValues ? String(currentValues[resolvedField] ?? '') : '');
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <AnimatePresence mode="wait" initial={false}>
+        {mock ? (
+          <motion.div
+            key="mock"
+            layout
+            initial={{ opacity: 0, y: 8, scale: 0.985 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.985 }}
+            transition={MORPH_TRANSITION}
+            className="rounded-xl border border-slate-200 bg-slate-50 p-4"
+          >
+            <h3 className="text-sm font-bold text-slate-900">Mock Component</h3>
+            <p className="text-xs text-slate-600 mt-1">
+              This is a placeholder when mock mode is active.
+            </p>
+          </motion.div>
+        ) : viewKey ? (
+          <motion.div
+            key={viewKey}
+            layout
+            initial={{ opacity: 0, y: 10, scale: 0.985 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -8, scale: 0.985 }}
+            transition={MORPH_TRANSITION}
+          >
+            <AssistShell fieldId={resolvedField} onDismiss={onDismiss}>
+              {ui ? (
+                ui.type === 'ui.generated' ? (
+                  <GeneratedWizard
+                    key={ui.componentId}
+                    compiled={ui.compiled}
+                    ui={ui}
+                    currentValues={currentValues}
+                    onSubmit={onSubmit}
+                    onFillExample={onFillExample}
+                    onDismiss={onDismiss}
+                  />
+                ) : (
+                  <FallbackPanel
+                    fieldId={ui.targetFieldId}
+                    currentValue={resolvedCurrentValue}
+                    reason={ui.reason}
+                    onFillExample={onFillExample}
+                    onDismiss={onDismiss}
+                  />
+                )
+              ) : effectivePendingField ? (
+                <PendingPanel fieldId={effectivePendingField} progress={generationProgress} />
+              ) : fallbackReason || (hasSchemaInput && sanitized === null) ? (
+                <FallbackPanel
+                  fieldId={resolvedField}
+                  currentValue={resolvedCurrentValue}
+                  reason={fallbackReason || 'invalid-schema'}
+                  onFillExample={onFillExample}
+                  onDismiss={onDismiss}
+                />
+              ) : sanitized ? (
+                <ErrorBoundary
+                  fallback={
+                    <FallbackPanel
+                      fieldId={resolvedField}
+                      currentValue={resolvedCurrentValue}
+                      reason="render-error"
+                      onFillExample={onFillExample}
+                      onDismiss={onDismiss}
+                    />
+                  }
+                >
+                  {renderApprovedNode(sanitized, 'root', {
+                    currentValue: resolvedCurrentValue,
+                    onFillExample,
+                    onOpenWizardMode,
+                    onDismiss,
+                  })}
+                </ErrorBoundary>
+              ) : null}
+            </AssistShell>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+    </MotionConfig>
   );
 }
 

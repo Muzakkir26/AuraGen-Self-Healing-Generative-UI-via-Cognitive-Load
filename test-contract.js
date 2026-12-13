@@ -19,7 +19,7 @@ function validatePayload(data) {
     return { isValid: false, error: 'Request body must be a JSON object.' };
   }
 
-  const requiredKeys = ['mouseSpeed', 'pauseTime', 'rageClicks', 'fieldName', 'userInput'];
+  const requiredKeys = ['mouseSpeed', 'pauseTime', 'rageClicks', 'fieldName'];
   for (const key of requiredKeys) {
     if (!(key in data)) {
       return { isValid: false, error: `Missing required key: "${key}". Exact keys required: ${requiredKeys.join(', ')}.` };
@@ -38,12 +38,17 @@ function validatePayload(data) {
   if (typeof data.fieldName !== 'string') {
     return { isValid: false, error: 'Invalid type for "fieldName": must be a string.' };
   }
-  if (typeof data.userInput !== 'string') {
-    return { isValid: false, error: 'Invalid type for "userInput": must be a string.' };
-  }
+ const userInput = data.userInput ?? "";
 
-  return { isValid: true, payload: data };
+if (typeof userInput !== 'string') {
+  return { isValid: false, error: 'Invalid type for "userInput": must be a string.' };
 }
+
+return {
+  isValid: true,
+  payload: { ...data, userInput }
+};
+};
 
 function computeScore(mouseSpeed, pauseTime, rageClicks) {
   let speedComponent = 0;
@@ -181,6 +186,29 @@ async function runTestSuite() {
     console.log(' ✅ PASS: Zero activity accurately evaluates to baseline score 0\n');
   } else {
     console.error(' ❌ FAIL: Expected score 0 for zero activity, got:', res4.data.score);
+    allPassed = false;
+  }
+    // Test 4B: Optional userInput
+  console.log('[TEST 4B] Optional userInput:');
+
+  const optionalInputPayload = {
+    mouseSpeed: 50,
+    pauseTime: 2,
+    rageClicks: 1,
+    fieldName: 'annual_income'
+  };
+
+  const optionalRes = processTelemetry(optionalInputPayload);
+
+  if (
+    optionalRes.status === 200 &&
+    optionalRes.data.success === true &&
+    optionalRes.data.savedValue === ''
+  ) {
+    console.log(' Response:', JSON.stringify(optionalRes.data));
+    console.log(' PASS: Missing userInput defaults to empty string\n');
+  } else {
+    console.error(' FAIL: Optional userInput was not handled correctly', optionalRes);
     allPassed = false;
   }
 

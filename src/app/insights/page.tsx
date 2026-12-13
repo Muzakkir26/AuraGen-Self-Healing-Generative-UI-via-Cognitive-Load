@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Activity, AlertTriangle, CheckCircle2, Gauge, RefreshCw, Sparkles, Timer, Info } from 'lucide-react';
-import { InfotactHeader } from '@/components/portal/InfotactHeader';
+import { PortalHeader } from '@/components/portal/PortalHeader';
 import { fetchInsights, INSIGHTS_URL, type InsightsSummary } from '@/lib/insightsApi';
 import { fieldLabel } from '@/lib/formFields';
 
@@ -121,7 +121,7 @@ export default function InsightsPage() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      <InfotactHeader active="insights" />
+      <PortalHeader active="insights" />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-9 md:py-11 space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-4">

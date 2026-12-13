@@ -25,21 +25,31 @@ jobs:
 
       - name: Install Node.js Dependencies
         run: |
-          npm install
-          npm --prefix ai install
+          npm ci
+          npm --prefix ai ci
 
-      # 1. Run Member-04 Real Module Cross-Team Tests
-      # Note: keep continue-on-error: true only while Member-03 fixes the 100 vs 85 score mismatch in server/telemetryService.js
-      - name: Real Module Cross-Team Tests
-        continue-on-error: true
+      - name: Run AI Unit & Security Tests
+        run: npm run test:ai
+
+      - name: Run Backend Server Tests
+        run: npm run test:server
+
+      - name: Run Frontend Jest Component & Hook Tests
+        run: npm test
+
+      - name: Run Score-Spike Validation
+        run: npm run validate:score-spike
+
+      - name: Run Real Module Cross-Team Tests
         run: node --test Integration_Testing/test_real_modules.test.js
 
-      # 2. Run Member-04 Master Invariant Suite
-      - name: Master Invariant & Benchmark Suite
+      - name: Run Master Invariant & Benchmark Suite
         run: python run_auragen_suite.py
 
-      # 3. Archive Test Logs & Benchmarks
-      - name: Upload Test Evidence Artifacts
+      - name: Production Build Verification
+        run: npm run build
+
+      - name: Archive Test Evidence Artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -49,3 +59,4 @@ jobs:
             Test_Cases/*.xlsx
             Performance_Evaluation/
             Screenshots/
+            docs/evidence/

@@ -132,7 +132,7 @@ describe('streamHealedUi (mocked fetch)', () => {
 });
 
 describe('streamHealedUi against the real /api/heal-ui/stream route (mock LLM)', () => {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const express = require('express');
   let server: { close: () => void; address: () => { port: number } };
   let url: string;
@@ -141,10 +141,10 @@ describe('streamHealedUi against the real /api/heal-ui/stream route (mock LLM)',
   beforeAll(async () => {
     process.env.LLM_PROVIDER = 'mock';
     process.env.OPENAI_API_KEY = '';
-    /* eslint-disable @typescript-eslint/no-var-requires */
+    /* eslint-disable @typescript-eslint/no-require-imports */
     const healUiRoute = require('../../../server/routes/healUiRoute');
     agentService = require('../../../server/ai/agentService');
-    /* eslint-enable @typescript-eslint/no-var-requires */
+    /* eslint-enable @typescript-eslint/no-require-imports */
     const app = express();
     app.use(express.json());
     app.use('/api', healUiRoute);

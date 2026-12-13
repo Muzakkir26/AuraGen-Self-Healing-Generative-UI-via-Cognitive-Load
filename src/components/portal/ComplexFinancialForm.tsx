@@ -1,38 +1,39 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardBody, CardFooter } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { ProgressBar } from '@/components/ui/ProgressBar';
+import { FieldTooltip } from '@/components/ui/FieldTooltip';
+import { getFieldHelp } from '@/lib/fieldHelp';
 import {
-  Building2,
-  DollarSign,
-  FileText,
+  INITIAL_FORM_DATA,
+  REQUIRED_USER_FIELDS,
+  computeNetTaxLiability,
+  formatDollarDisplay,
+  isFieldValueValid,
+  stripNumericFormatting,
+  validateFinanceTaxForm,
+  validateSingleField,
+  type FinanceTaxFieldKey,
+  type FinanceTaxFormData,
+} from '@/lib/fieldValidation';
+import {
+  Landmark,
   AlertCircle,
   CheckCircle2,
-  Lock,
   ArrowRight,
   Info,
   RefreshCw,
   Flame,
+  Lightbulb,
+  Sparkles,
+  Wand2,
+  X,
 } from 'lucide-react';
-import { fieldLabel, maskTaxId, type FormValues } from '@/lib/formFields';
-
-/** Draft kept in sessionStorage (this tab only). tax_id is left out on purpose. */
-const DRAFT_KEY = 'auragen.draft.v1';
-const NOT_SAVED_IN_DRAFT = ['tax_id'];
-const FINANCIAL_FIELDS = ['annual_income', 'tax_id', 'monthly_debt', 'collateral_valuation'];
-
-function newReference() {
-  return `CF-${Date.now().toString(36).toUpperCase().slice(-6)}`;
-}
-
-function money(value: string) {
-  if (!value) return '';
-  const n = Number(value);
-  return Number.isFinite(n) ? `$${n.toLocaleString()}` : value;
-}
 
 interface ComplexFinancialFormProps {
   onFieldFocus: (fieldName: string, value: string) => void;
@@ -44,14 +45,243 @@ interface ComplexFinancialFormProps {
   cognitiveScore: number;
   onReset: () => void;
   isDebug?: boolean;
-  /** Guided help generated for the stuck field, shown under the friction banner. */
+  /** Optional schema-rendered help card or wizard passed from page.tsx. */
   healedUi?: React.ReactNode;
-  /** Values the user completed in the guided help; merged into the form when they change. */
+  /** When true, smoothly morphs the static form out in favor of the step-by-step wizard. */
+  isWizardMorphed?: boolean;
+  /** Opens step-by-step wizard focus mode from the inline help box. */
+  onOpenWizardMode?: () => void;
+  /** External fill-example trigger (e.g. from DynamicRenderer). */
+  appliedExample?: { field: string; value: string; seq: number } | null;
+  /** Values merged back into the form. */
   appliedValues?: Record<string, string | boolean | number> | null;
-  /** Called with all form values whenever they change (progress, wizard starting values). */
-  onValuesChange?: (values: FormValues) => void;
-  /** Called after the draft is saved on this device (null once it is cleared). */
-  onDraftSaved?: (at: Date | null) => void;
+}
+
+const SWAP_TRANSITION = {
+  duration: 0.14,
+  ease: [0.22, 1, 0.36, 1] as const,
+};
+
+type TextFieldKey = Exclude<keyof FinanceTaxFormData, 'covenant_compliance' | 'accounting_method'>;
+
+interface FieldConfig {
+  key: TextFieldKey;
+  label: string;
+  placeholder: string;
+  tooltip: string;
+  helperText: string;
+  leftAddon?: React.ReactNode;
+  rightAddon?: React.ReactNode;
+  inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
+  isDollar?: boolean;
+  readOnly?: boolean;
+}
+
+const FIELD_MAP: Record<TextFieldKey, FieldConfig> = {
+  tax_id: {
+    key: 'tax_id',
+    label: 'Federal EIN / Taxpayer ID (IRC §6109)',
+    placeholder: 'NN-NNNNNNN',
+    tooltip:
+      'Nine-digit IRS Employer Identification Number assigned under Treas. Reg. §301.6109-1. Enter 2 digits, a hyphen, and 7 digits.',
+    helperText: 'Format: NN-NNNNNNN (e.g. 47-1829304)',
+  },
+  fiscal_period: {
+    key: 'fiscal_period',
+    label: 'Statutory Tax Quarter & Assessment Period',
+    placeholder: 'YYYY-Q1',
+    tooltip:
+      'Calendar or fiscal assessment quarter under Form 1120 / Schedule FT-889 reporting (Q1 through Q4).',
+    helperText: 'Format: YYYY-Q1 to YYYY-Q4 (e.g. 2026-Q4)',
+  },
+  naics_code: {
+    key: 'naics_code',
+    label: 'Principal Business Activity Code (NAICS)',
+    placeholder: 'e.g. 541511',
+    tooltip:
+      'Exact 6-digit North American Industry Classification System code identifying your primary business activity.',
+    helperText: 'Exact 6-digit industry code',
+    inputMode: 'numeric',
+  },
+  annual_income: {
+    key: 'annual_income',
+    label: 'Gross Annual Taxable Revenue (IRC §61)',
+    placeholder: 'e.g. 50,000',
+    tooltip:
+      'Consolidated gross receipts prior to §162 deductions or §163(j) interest adjustments.',
+    helperText: 'Positive dollar amount (> $0)',
+    leftAddon: <span className="text-sm font-bold text-slate-600">$</span>,
+    inputMode: 'decimal',
+    isDollar: true,
+  },
+  deductible_expenses: {
+    key: 'deductible_expenses',
+    label: 'Allowable §162 & MACRS Depreciation Deductions',
+    placeholder: 'e.g. 12,500',
+    tooltip:
+      'Ordinary and necessary business expenses plus Section 179 / MACRS depreciation deductions.',
+    helperText: '$0 or more, not above revenue',
+    leftAddon: <span className="text-sm font-bold text-slate-600">$</span>,
+    inputMode: 'decimal',
+    isDollar: true,
+  },
+  interest_disallowance: {
+    key: 'interest_disallowance',
+    label: '§163(j) Disallowed Business Interest Add-Back',
+    placeholder: 'e.g. 0',
+    tooltip:
+      'Interest expense exceeding 30% of Adjusted Taxable Income (ATI) carried forward under IRC §163(j). Enter 0 if exempt under §448(c).',
+    helperText: 'Enter 0 if exempt under §448(c)',
+    leftAddon: <span className="text-sm font-bold text-slate-600">$</span>,
+    inputMode: 'decimal',
+    isDollar: true,
+  },
+  effective_tax_rate: {
+    key: 'effective_tax_rate',
+    label: 'Blended Statutory & Apportioned Tax Rate',
+    placeholder: 'e.g. 21.50',
+    tooltip:
+      'Combined federal corporate rate plus weighted state nexus apportionment factor.',
+    helperText: '0.01% to 60% (up to 2 decimals)',
+    rightAddon: <span className="text-sm font-bold text-slate-600">%</span>,
+    inputMode: 'decimal',
+  },
+  net_tax_liability: {
+    key: 'net_tax_liability',
+    label: 'Reconciled Net Tax Liability Payable',
+    placeholder: 'Auto-computed from figures',
+    tooltip:
+      'Automatically calculated from Revenue, Deductions, §163(j) Add-Back, and Blended Tax Rate. This field is locked to keep reconciliation exact.',
+    helperText: 'Read-only auto-computed total',
+    leftAddon: <span className="text-sm font-bold text-slate-600">$</span>,
+    inputMode: 'decimal',
+    isDollar: true,
+    readOnly: true,
+  },
+  ptin_code: {
+    key: 'ptin_code',
+    label: 'Preparer Tax Identification Number (PTIN)',
+    placeholder: 'PNNNNNNNN',
+    tooltip:
+      'IRS-issued Preparer Tax Identification Number for corporate return filers (capital P plus 8 digits).',
+    helperText: 'Capital P + 8 digits (e.g. P01928374)',
+  },
+};
+
+const ACCOUNTING_METHODS = [
+  'Accrual (IRC §451(b) AFS Conformity)',
+  'Hybrid Cash-Accrual (§448(c) Gross Receipts Test)',
+  'Mark-to-Market (§475(f) Securities Election)',
+];
+
+const LIABILITY_INPUT_FIELDS = new Set<FinanceTaxFieldKey>([
+  'annual_income',
+  'deductible_expenses',
+  'interest_disallowance',
+  'effective_tax_rate',
+]);
+
+function InlineHelpBox({
+  fieldId,
+  computedExample,
+  onFillExample,
+  onOpenWizardMode,
+  onClose,
+}: {
+  fieldId: string;
+  computedExample?: string | null;
+  onFillExample: (field: string, value: string) => void;
+  onOpenWizardMode?: () => void;
+  onClose: () => void;
+}) {
+  const help = getFieldHelp(fieldId);
+  const sampleValue = fieldId === 'net_tax_liability' && computedExample ? computedExample : help.example;
+  const displayExample =
+    fieldId === 'net_tax_liability' && computedExample
+      ? formatDollarDisplay(computedExample)
+      : help.exampleLabel || sampleValue;
+
+  return (
+    <motion.div
+      key={`inline-help-${fieldId}`}
+      layout
+      initial={{ opacity: 0, y: -6, scale: 0.985 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: -6, scale: 0.985 }}
+      transition={SWAP_TRANSITION}
+      role="region"
+      aria-live="polite"
+      aria-label={`Guided help for ${help.title}`}
+      data-testid={`inline-help-${fieldId}`}
+      className="mt-2 rounded-xl border border-indigo-200 bg-indigo-50/95 p-3.5 text-xs text-slate-800 shadow-sm space-y-2.5"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-1.5 font-bold text-indigo-950">
+          <Lightbulb className="h-4 w-4 text-indigo-600 flex-shrink-0" aria-hidden="true" />
+          <span>{help.title}</span>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close help box"
+          className="rounded-md p-1 text-indigo-700 hover:bg-indigo-100 hover:text-indigo-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        >
+          <X className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </div>
+      <p className="leading-relaxed text-slate-700">{help.explanation}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+        <span className="text-xs text-slate-700">
+          Example:{' '}
+          <code className="rounded-md bg-white px-1.5 py-0.5 font-mono text-indigo-900 border border-indigo-200">
+            {displayExample}
+          </code>
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenWizardMode && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onOpenWizardMode}
+              leftIcon={<Wand2 className="h-3 w-3" />}
+            >
+              Step-by-Step
+            </Button>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="primary"
+            onClick={() => onFillExample(fieldId, sampleValue)}
+            leftIcon={<Sparkles className="h-3 w-3" />}
+          >
+            Fill example
+          </Button>
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+function FormSectionHeader({
+  title,
+  description,
+  stepLabel,
+}: {
+  title: string;
+  description: string;
+  stepLabel: string;
+}) {
+  return (
+    <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1 border-b border-slate-200 pb-2.5">
+      <div>
+        <h4 className="text-sm font-bold text-slate-900">{title}</h4>
+        <p className="text-xs text-slate-600 mt-0.5">{description}</p>
+      </div>
+      <span className="aura-step-label self-start sm:self-center flex-shrink-0">{stepLabel}</span>
+    </div>
+  );
 }
 
 export function ComplexFinancialForm({
@@ -65,511 +295,883 @@ export function ComplexFinancialForm({
   onReset,
   isDebug = false,
   healedUi,
+  isWizardMorphed = false,
+  onOpenWizardMode,
+  appliedExample,
   appliedValues,
-  onValuesChange,
-  onDraftSaved,
 }: ComplexFinancialFormProps) {
-  // Empty initial values with placeholders as requested (no hardcoded prefilled values)
-  const [formData, setFormData] = useState({
-    business_legal_name: '',
-    jurisdiction: '',
-    annual_income: '',
-    tax_id: '',
-    monthly_debt: '',
-    collateral_valuation: '',
-    covenant_compliance: false, // Unchecked by default
-  });
-
+  const [formData, setFormData] = useState<FinanceTaxFormData>(INITIAL_FORM_DATA);
+  const [touchedFields, setTouchedFields] = useState<Record<string, boolean>>({});
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSubmitted, setIsSubmitted] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string>('');
-  const [taxIdError, setTaxIdError] = useState<string>('');
-  const [reference, setReference] = useState<string>('');
-  const [draftLoaded, setDraftLoaded] = useState<boolean>(false);
+  const [helpDismissed, setHelpDismissed] = useState<boolean>(false);
 
-  // Restore the draft from this tab (after mount, so server and client render the same markup).
-  useEffect(() => {
-    try {
-      const raw = window.sessionStorage.getItem(DRAFT_KEY);
-      if (raw) {
-        const saved = JSON.parse(raw) as Record<string, unknown>;
-        setFormData((prev) => {
-          const next = { ...prev };
-          for (const key of Object.keys(prev)) {
-            if (NOT_SAVED_IN_DRAFT.includes(key) || saved[key] === undefined) continue;
-            (next as Record<string, string | boolean>)[key] =
-              key === 'covenant_compliance' ? saved[key] === true : String(saved[key]);
-          }
-          return next;
-        });
+  const inputRefs = useRef<Partial<Record<TextFieldKey, HTMLInputElement | null>>>({});
+  const pendingCaretRef = useRef<{ field: TextFieldKey; charIndex: number } | null>(null);
+
+  const allErrors = useMemo(() => validateFinanceTaxForm(formData), [formData]);
+  const isFormValid = Object.keys(allErrors).length === 0;
+  const computedLiability = useMemo(() => computeNetTaxLiability(formData), [formData]);
+
+  const completedRequiredCount = useMemo(
+    () => REQUIRED_USER_FIELDS.filter((key) => isFieldValueValid(key, formData)).length,
+    [formData]
+  );
+  const totalRequiredCount = REQUIRED_USER_FIELDS.length;
+  const remainingRequiredCount = totalRequiredCount - completedRequiredCount;
+
+  // Restore caret position after formatting dollar inputs with thousands separators.
+  useLayoutEffect(() => {
+    const pending = pendingCaretRef.current;
+    if (!pending) return;
+    pendingCaretRef.current = null;
+    const el = inputRefs.current[pending.field];
+    if (!el || document.activeElement !== el) return;
+    const formatted = el.value;
+    let seenNonCommas = 0;
+    let targetPos = formatted.length;
+    for (let i = 0; i < formatted.length; i++) {
+      if (formatted[i] !== ',') {
+        seenNonCommas += 1;
       }
-    } catch {
-      // A broken draft is ignored; the form starts empty.
+      if (seenNonCommas >= pending.charIndex) {
+        targetPos = i + 1;
+        break;
+      }
     }
-    setDraftLoaded(true);
-  }, []);
+    if (pending.charIndex === 0) targetPos = 0;
+    el.setSelectionRange(targetPos, targetPos);
+  }, [formData]);
 
-  // Report values upward and save the draft a moment after the user stops typing.
+  // Reset local dismissal whenever a new trigger cycle starts.
   useEffect(() => {
-    onValuesChange?.(formData);
-    if (!draftLoaded || isSubmitted) return;
-    const timer = window.setTimeout(() => {
-      try {
-        const draft: Record<string, string | boolean> = { ...formData };
-        for (const key of NOT_SAVED_IN_DRAFT) delete draft[key];
-        window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
-        onDraftSaved?.(new Date());
-      } catch {
-        // Storage can be full or blocked; the form keeps working without a draft.
-      }
-    }, 400);
-    return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formData, draftLoaded, isSubmitted]);
+    if (isTriggered) {
+      setHelpDismissed(false);
+    }
+  }, [isTriggered, stuckField]);
 
-  // Copy values completed in the guided help back into the form (known fields only).
+  const applyFieldWithLiveValidation = (
+    field: FinanceTaxFieldKey,
+    value: string | boolean,
+    notifyTelemetry = true
+  ) => {
+    const normalizedValue =
+      typeof value === 'string' &&
+      field in FIELD_MAP &&
+      FIELD_MAP[field as TextFieldKey].isDollar
+        ? stripNumericFormatting(value)
+        : value;
+
+    const nextData: FinanceTaxFormData = {
+      ...formData,
+      [field]: normalizedValue,
+    } as FinanceTaxFormData;
+
+    if (LIABILITY_INPUT_FIELDS.has(field)) {
+      const computed = computeNetTaxLiability(nextData);
+      nextData.net_tax_liability = computed ?? '';
+    }
+
+    const nextTouched: Record<string, boolean> = {
+      ...touchedFields,
+      [field]: true,
+    };
+
+    const nextErrors: Record<string, string> = {};
+    for (const key of Object.keys(INITIAL_FORM_DATA) as FinanceTaxFieldKey[]) {
+      if (nextTouched[key]) {
+        const err = validateSingleField(key, nextData);
+        if (err) {
+          nextErrors[key] = err;
+        }
+      }
+    }
+
+    setFormData(nextData);
+    setTouchedFields(nextTouched);
+    setFieldErrors(nextErrors);
+    setSubmitError('');
+
+    if (notifyTelemetry) {
+      onFieldChange(
+        field,
+        typeof normalizedValue === 'boolean'
+          ? normalizedValue
+            ? 'true'
+            : 'false'
+          : normalizedValue
+      );
+    }
+
+    // Close the help box automatically once the user enters a valid value on the stuck field.
+    const activeTarget = stuckField || field;
+    if (isTriggered && field === activeTarget && isFieldValueValid(activeTarget, nextData)) {
+      setHelpDismissed(true);
+      onReset();
+    }
+  };
+
+  // Merge values from external appliedValues prop (e.g. AI-generated wizard completion).
   useEffect(() => {
     if (!appliedValues) return;
+    const touchedFromApplied: Record<string, boolean> = {};
     setFormData((prev) => {
       const next = { ...prev };
       for (const [key, value] of Object.entries(appliedValues)) {
         if (!(key in next)) continue;
-        if (key === 'covenant_compliance') next.covenant_compliance = value === true || value === 'true';
-        else (next as Record<string, string | boolean>)[key] = String(value ?? '');
+        touchedFromApplied[key] = true;
+        if (key === 'covenant_compliance') {
+          next.covenant_compliance = value === true || value === 'true';
+        } else {
+          const strVal = String(value ?? '');
+          (next as Record<string, string | boolean>)[key] =
+            key in FIELD_MAP && FIELD_MAP[key as TextFieldKey].isDollar
+              ? stripNumericFormatting(strVal)
+              : strVal;
+        }
+      }
+      const computed = computeNetTaxLiability(next);
+      next.net_tax_liability = computed ?? next.net_tax_liability;
+      return next;
+    });
+    setTouchedFields((prev) => ({ ...prev, ...touchedFromApplied }));
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      for (const key of Object.keys(appliedValues)) {
+        delete next[key];
       }
       return next;
     });
+    setHelpDismissed(true);
   }, [appliedValues]);
 
-  const handleInputChange = (field: keyof typeof formData, value: string) => {
-    setFormData((prev) => ({ ...prev, [field]: value }));
-    onFieldChange(field, value);
+  // Apply example triggered externally (e.g. from DynamicRenderer).
+  useEffect(() => {
+    if (!appliedExample) return;
+    const { field, value } = appliedExample;
+    if (!(field in INITIAL_FORM_DATA)) return;
+    const typedField = field as FinanceTaxFieldKey;
+    const parsedVal = typedField === 'covenant_compliance' ? value === 'true' : value;
+    applyFieldWithLiveValidation(typedField, parsedVal, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appliedExample]);
+
+  const handleFieldBlurWithValidation = (field: FinanceTaxFieldKey) => {
+    setTouchedFields((prev) => ({ ...prev, [field]: true }));
+    const err = validateSingleField(field, formData);
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      if (err) {
+        next[field] = err;
+      } else {
+        delete next[field];
+      }
+      return next;
+    });
+    onFieldBlur();
   };
 
-  const handleCheckboxChange = (checked: boolean) => {
-    setFormData((prev) => ({ ...prev, covenant_compliance: checked }));
-    onFieldChange('covenant_compliance', checked ? 'true' : 'false');
+  const handleFillExample = (field: string, value: string) => {
+    if (!(field in INITIAL_FORM_DATA)) return;
+    const typedField = field as FinanceTaxFieldKey;
+
+    if (typedField === 'net_tax_liability' && computedLiability === null) {
+      // Populate example computation inputs so read-only net_tax_liability calculates cleanly.
+      const sampleInputs: Partial<FinanceTaxFormData> = {
+        annual_income: '50000',
+        deductible_expenses: '12500',
+        interest_disallowance: '0',
+        effective_tax_rate: '21.50',
+      };
+      const nextData: FinanceTaxFormData = {
+        ...formData,
+        ...sampleInputs,
+      };
+      nextData.net_tax_liability = computeNetTaxLiability(nextData) ?? value;
+
+      const nextTouched: Record<string, boolean> = {
+        ...touchedFields,
+        annual_income: true,
+        deductible_expenses: true,
+        interest_disallowance: true,
+        effective_tax_rate: true,
+        net_tax_liability: true,
+      };
+      const nextErrors: Record<string, string> = {};
+      for (const key of Object.keys(INITIAL_FORM_DATA) as FinanceTaxFieldKey[]) {
+        if (nextTouched[key]) {
+          const err = validateSingleField(key, nextData);
+          if (err) nextErrors[key] = err;
+        }
+      }
+      setFormData(nextData);
+      setTouchedFields(nextTouched);
+      setFieldErrors(nextErrors);
+      setSubmitError('');
+      onFieldChange('net_tax_liability', nextData.net_tax_liability);
+    } else if (typedField === 'covenant_compliance') {
+      applyFieldWithLiveValidation('covenant_compliance', true, true);
+    } else {
+      applyFieldWithLiveValidation(typedField, value, true);
+    }
+    setHelpDismissed(true);
+    onReset();
+  };
+
+  const handleDollarKeyDown = (field: TextFieldKey, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Backspace') return;
+    const input = e.currentTarget;
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    if (start === null || end === null || start !== end || start <= 1) return;
+    if (input.value[start - 1] === ',') {
+      e.preventDefault();
+      const before = input.value.slice(0, start - 2);
+      const after = input.value.slice(start);
+      const rawUpdated = stripNumericFormatting(before + after);
+      const nonCommasBefore = stripNumericFormatting(before).length;
+      pendingCaretRef.current = { field, charIndex: nonCommasBefore };
+      applyFieldWithLiveValidation(field, rawUpdated);
+    }
+  };
+
+  const handleDollarChange = (field: TextFieldKey, e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawDisplay = e.target.value;
+    const selStart = e.target.selectionStart ?? rawDisplay.length;
+    const nonCommasBeforeCaret = stripNumericFormatting(rawDisplay.slice(0, selStart)).length;
+    pendingCaretRef.current = { field, charIndex: nonCommasBeforeCaret };
+    applyFieldWithLiveValidation(field, rawDisplay);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.covenant_compliance) {
-      setSubmitError('Please certify the compliance covenant checkbox before submitting.');
+    const errors = validateFinanceTaxForm(formData);
+    setFieldErrors(errors);
+    const allTouched: Record<string, boolean> = {};
+    for (const key of Object.keys(INITIAL_FORM_DATA)) {
+      allTouched[key] = true;
+    }
+    setTouchedFields(allTouched);
+
+    const errorCount = Object.keys(errors).length;
+    if (errorCount > 0) {
+      setSubmitError(
+        `Unable to submit: ${errorCount} validation ${errorCount === 1 ? 'error' : 'errors'} must be resolved.`
+      );
       return;
     }
-    if (taxIdError) {
-      setSubmitError('Please correct the EIN field before submitting.');
-      return;
-    }
+
     setSubmitError('');
     setIsSubmitting(true);
     setTimeout(() => {
       setIsSubmitting(false);
       setIsSubmitted(true);
-      setReference(newReference());
-      try {
-        window.sessionStorage.removeItem(DRAFT_KEY);
-      } catch {
-        // ignore
-      }
-      onDraftSaved?.(null);
-    }, 600);
+    }, 350);
   };
 
-  const isFieldStuck = (name: string) => isTriggered && stuckField === name;
+  const handleResetForm = () => {
+    setFormData(INITIAL_FORM_DATA);
+    setTouchedFields({});
+    setFieldErrors({});
+    setSubmitError('');
+    setIsSubmitted(false);
+    setHelpDismissed(false);
+    onReset();
+  };
+
+  const showInlineHelp = isTriggered && cognitiveScore >= 70 && !helpDismissed;
+  const targetField = stuckField || 'annual_income';
+  const isFieldStuck = (name: string) => showInlineHelp && targetField === name;
+
+  const activeStuckValue =
+    savedValue ||
+    (targetField && targetField in formData
+      ? String(formData[targetField as keyof FinanceTaxFormData])
+      : '') ||
+    '—';
+
+  const renderTextField = (fieldKey: TextFieldKey) => {
+    const field = FIELD_MAP[fieldKey];
+    const stuck = isFieldStuck(field.key);
+    const isNetLiability = field.key === 'net_tax_liability';
+    const rawValue = formData[field.key];
+    const displayValue = field.isDollar ? formatDollarDisplay(rawValue) : rawValue;
+    const isValid = isNetLiability
+      ? computedLiability !== null && !fieldErrors[field.key]
+      : Boolean(
+          touchedFields[field.key] &&
+            !fieldErrors[field.key] &&
+            isFieldValueValid(field.key, formData)
+        );
+
+    const breakdownText = (() => {
+      if (!isNetLiability) return null;
+      if (computedLiability !== null) {
+        const rev = formatDollarDisplay(formData.annual_income);
+        const ded = formatDollarDisplay(formData.deductible_expenses);
+        const add = formatDollarDisplay(formData.interest_disallowance || '0');
+        const rate = formData.effective_tax_rate.trim();
+        const total = formatDollarDisplay(computedLiability);
+        return `Breakdown: ($${rev} − $${ded} + $${add}) × ${rate}% = $${total}`;
+      }
+      return 'Formula: (Revenue − Deductions + §163(j) Add-Back) × Rate %';
+    })();
+
+    return (
+      <div key={field.key} className="relative min-w-0 space-y-1.5">
+        <Input
+          ref={(el) => {
+            inputRefs.current[field.key] = el;
+          }}
+          id={field.key}
+          name={field.key}
+          label={field.label}
+          tooltip={field.tooltip}
+          value={displayValue}
+          onChange={(e) =>
+            field.isDollar
+              ? handleDollarChange(field.key, e)
+              : applyFieldWithLiveValidation(field.key, e.target.value)
+          }
+          onKeyDown={(e) => {
+            if (field.isDollar && !field.readOnly) {
+              handleDollarKeyDown(field.key, e);
+            }
+          }}
+          onFocus={() => onFieldFocus(field.key, rawValue)}
+          onBlur={() => handleFieldBlurWithValidation(field.key)}
+          placeholder={field.placeholder}
+          leftAddon={field.leftAddon}
+          rightAddon={field.rightAddon}
+          inputMode={field.inputMode}
+          readOnly={field.readOnly}
+          isValid={isValid}
+          error={fieldErrors[field.key]}
+          helperText={
+            stuck
+              ? isDebug
+                ? 'Cognitive friction spike detected on this field'
+                : 'Guided help is open below'
+              : field.helperText
+          }
+          extraDescribedBy={isNetLiability ? 'net_tax_liability-breakdown' : undefined}
+          isStuck={stuck}
+          required={!field.readOnly}
+        />
+
+        {isNetLiability && breakdownText && (
+          <p
+            id="net_tax_liability-breakdown"
+            className="rounded-lg bg-slate-100/90 border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 font-medium"
+          >
+            {breakdownText}
+          </p>
+        )}
+
+        <AnimatePresence>
+          {stuck && (
+            <InlineHelpBox
+              fieldId={field.key}
+              computedExample={computedLiability}
+              onFillExample={handleFillExample}
+              onOpenWizardMode={onOpenWizardMode}
+              onClose={() => {
+                setHelpDismissed(true);
+                onReset();
+              }}
+            />
+          )}
+        </AnimatePresence>
+      </div>
+    );
+  };
+
+  const accountingValid = Boolean(
+    touchedFields.accounting_method &&
+      !fieldErrors.accounting_method &&
+      isFieldValueValid('accounting_method', formData)
+  );
+  const covenantValid = Boolean(
+    touchedFields.covenant_compliance &&
+      !fieldErrors.covenant_compliance &&
+      isFieldValueValid('covenant_compliance', formData)
+  );
 
   return (
-    <div className="space-y-6">
-      {/* AuraGen welcome panel */}
-      <section className="aura-hero rounded-[24px] p-6 md:p-9 text-white">
-        <div className="aura-hero-grid relative z-10">
-          <div className="max-w-2xl space-y-4">
-            <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[.16em] text-violet-100">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 shadow-[0_0_10px_rgba(110,231,183,.8)]" />
-              Adaptive commercial finance portal
-            </span>
-            <div className="space-y-2">
-              <h2 className="text-2xl md:text-[32px] leading-tight font-bold tracking-tight">
-                Financing, made <span className="text-cyan-200">simpler.</span>
-              </h2>
-              <p className="max-w-xl text-sm md:text-[15px] leading-7 text-indigo-100/90">
-                Share your business details in a guided application designed to respond to your pace and keep your progress in view.
-              </p>
+    <div className="space-y-4">
+      {/* Compact Hero Section */}
+      <section className="aura-hero rounded-2xl px-4 py-4 sm:px-6 sm:py-5 text-white">
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-violet-100">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
+                Demo environment
+              </span>
+              <span className="text-xs font-medium text-indigo-100">Form FT-889</span>
             </div>
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <span className="rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-[11px] font-semibold text-white/90">Form CF-889</span>
-              <span className="rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-[11px] font-semibold text-white/90">3 guided sections</span>
-              <span className="rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-[11px] font-semibold text-white/90">Secure workflow</span>
-            </div>
-          </div>
-          <div className="aura-hero-stat hidden sm:block">
-            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-300/15 text-cyan-200">
-              <Lock className="h-5 w-5" />
-            </div>
-            <p className="text-[10px] font-bold uppercase tracking-[.15em] text-indigo-200">Your information</p>
-            <p className="mt-1 text-sm font-semibold text-white">Protected at every step</p>
-            <p className="mt-1 text-[11px] leading-5 text-indigo-100/75">Complete each section at your own pace.</p>
+            <h2 className="text-lg sm:text-2xl font-bold tracking-tight">
+              Finance &amp; Tax <span className="text-cyan-200">Reconciliation</span>
+            </h2>
+            <p className="text-xs sm:text-sm text-indigo-100">
+              Complete the Schedule FT-889 sections below. Net tax liability updates automatically from your figures.
+            </p>
           </div>
         </div>
       </section>
 
-      {/* Real-time Friction Alert Banner when Cognitive Friction is Detected */}
-      {isTriggered && (
-        <div
-          role="alert"
-          className="rounded-2xl border border-rose-300 bg-rose-50/90 p-5 shadow-sm space-y-3"
-        >
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <div className="p-2 rounded-xl bg-rose-100 text-rose-600 flex-shrink-0 mt-0.5">
-                <Flame className="w-5 h-5 animate-pulse" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-bold text-rose-950">
-                    Looks like <span className="underline decoration-rose-300 underline-offset-2">{fieldLabel(stuckField || 'annual_income')}</span> is slowing you down
-                  </h3>
-                  {isDebug && (
-                    <Badge variant="danger" size="sm">
-                      Score: {cognitiveScore}/100
-                    </Badge>
-                  )}
-                </div>
-                <p className="text-xs text-rose-800 mt-1 leading-relaxed">
-                  We noticed some hesitation here, so a short guide opens below. Nothing you typed is lost
-                  {savedValue && stuckField !== 'tax_id' ? (
-                    <>
-                      {' '}(current entry: <strong>{savedValue}</strong>)
-                    </>
-                  ) : null}
-                  .
-                </p>
-              </div>
-            </div>
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onReset}
-              className="text-xs border-rose-300 bg-white hover:bg-rose-50 text-rose-800"
-              leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+      <MotionConfig reducedMotion="user">
+        {/* Debug-only Friction Alert Banner (never shown with technical scores in normal mode) */}
+        <AnimatePresence initial={false}>
+          {isDebug && showInlineHelp && (
+            <motion.div
+              key="friction-alert"
+              layout
+              initial={{ opacity: 0, y: -8, scale: 0.99 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.99 }}
+              transition={SWAP_TRANSITION}
+              role="alert"
+              aria-live="polite"
+              className="rounded-2xl border border-rose-300 bg-rose-50/90 p-4 shadow-sm"
             >
-              Dismiss
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {healedUi}
-
-      {isSubmitted ? (
-        <Card className="border-emerald-200 bg-white p-8 text-center space-y-5" data-testid="submit-confirmation">
-          <div className="w-14 h-14 mx-auto rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600">
-            <CheckCircle2 className="w-8 h-8" />
-          </div>
-          <div className="space-y-1">
-            <h3 className="text-lg font-bold text-slate-900">Application submitted</h3>
-            <p className="text-xs text-slate-600 max-w-md mx-auto">
-              Your commercial credit application has been logged for underwriting. Keep this reference for your records.
-            </p>
-            <p className="pt-2 font-mono text-sm font-bold tracking-wider text-indigo-700">{reference}</p>
-          </div>
-          <dl className="mx-auto grid max-w-xl grid-cols-1 gap-x-6 rounded-xl border border-slate-200 bg-slate-50/60 p-4 text-left text-xs sm:grid-cols-2">
-            {[
-              ['Business', formData.business_legal_name],
-              ['Jurisdiction', formData.jurisdiction],
-              ['Annual income', money(formData.annual_income)],
-              ['Tax ID', maskTaxId(formData.tax_id)],
-              ['Monthly debt', money(formData.monthly_debt)],
-              ['Collateral', money(formData.collateral_valuation)],
-            ].map(([label, value]) => (
-              <div key={label} className="flex justify-between gap-3 border-b border-slate-200/70 py-2">
-                <dt className="text-slate-500">{label}</dt>
-                <dd className="truncate font-semibold text-slate-800">{value || '—'}</dd>
-              </div>
-            ))}
-          </dl>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setIsSubmitted(false);
-              setFormData({
-                business_legal_name: '',
-                jurisdiction: '',
-                annual_income: '',
-                tax_id: '',
-                monthly_debt: '',
-                collateral_valuation: '',
-                covenant_compliance: false,
-              });
-              onReset();
-            }}
-            leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
-          >
-            Start a new application
-          </Button>
-        </Card>
-      ) : (
-        <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Section 1: Entity Profile */}
-          <Card id="section-entity" className="scroll-mt-28">
-            <CardHeader>
-              <div className="flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-blue-600" />
-                <h3 className="text-sm font-bold text-slate-900">Commercial Entity Profile</h3>
-              </div>
-              <span className="aura-step-label">Step 01 / 03</span>
-            </CardHeader>
-            <CardBody className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="relative">
-                <Input
-                  id="business_legal_name"
-                  name="business_legal_name"
-                  label="Legal Business Name"
-                  value={formData.business_legal_name}
-                  onChange={(e) => handleInputChange('business_legal_name', e.target.value)}
-                  onFocus={() => onFieldFocus('business_legal_name', formData.business_legal_name)}
-                  onBlur={onFieldBlur}
-                  placeholder="Apex Horizon Technologies LLC"
-                  isStuck={isFieldStuck('business_legal_name')}
-                  required
-                />
-                {isFieldStuck('business_legal_name') && (
-                  <div className="absolute right-3 top-8 flex items-center gap-1 text-rose-600 text-xs font-semibold">
-                    <AlertCircle className="w-4 h-4" />
-                    <span>Friction Target</span>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="p-2 rounded-xl bg-rose-100 text-rose-600 flex-shrink-0">
+                    <Flame className="w-4 h-4 animate-pulse" aria-hidden="true" />
                   </div>
-                )}
-              </div>
-
-              <div className="relative">
-                <Input
-                  id="jurisdiction"
-                  name="jurisdiction"
-                  label="Incorporation Jurisdiction"
-                  value={formData.jurisdiction}
-                  onChange={(e) => handleInputChange('jurisdiction', e.target.value)}
-                  onFocus={() => onFieldFocus('jurisdiction', formData.jurisdiction)}
-                  onBlur={onFieldBlur}
-                  placeholder="Delaware, USA"
-                  isStuck={isFieldStuck('jurisdiction')}
-                  required
-                />
-                {isFieldStuck('jurisdiction') && (
-                  <div className="absolute right-3 top-8 flex items-center gap-1 text-rose-600 text-xs font-semibold">
-                    <AlertCircle className="w-4 h-4" />
-                    <span>Friction Target</span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-xs sm:text-sm font-bold text-rose-950">
+                        Guided Help Triggered on <code>{targetField}</code>
+                      </h3>
+                      <Badge variant="danger" size="sm">
+                        Score: {cognitiveScore}/100
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-rose-900 mt-0.5 break-words">
+                      Preserved input: <strong>{activeStuckValue}</strong>. See the help card below the highlighted field.
+                    </p>
                   </div>
-                )}
-              </div>
-            </CardBody>
-          </Card>
-
-          {/* Section 2: Underwriting Financials */}
-          <Card
-            id="section-financials"
-            className={`scroll-mt-28 ${isTriggered && FINANCIAL_FIELDS.includes(stuckField) ? 'ring-2 ring-rose-400 border-rose-300' : ''}`}
-          >
-            <CardHeader className="bg-slate-50/70">
-              <div className="flex items-center justify-between w-full">
-                <div className="flex items-center gap-2">
-                  <DollarSign className="w-4 h-4 text-emerald-600" />
-                  <h3 className="text-sm font-bold text-slate-900">
-                    Underwriting & Income Assessment
-                  </h3>
                 </div>
-                <div className="flex items-center gap-2">
-                  {isDebug && (
-                    <Badge variant={isTriggered ? 'danger' : 'info'} size="sm" dot>
-                      {isTriggered ? 'Friction Detected' : 'Actively Monitored'}
-                    </Badge>
-                  )}
-                  <span className="aura-step-label">Step 02 / 03</span>
-                </div>
-              </div>
-            </CardHeader>
 
-            <CardBody className="space-y-6">
-              {isDebug && (
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-start gap-3">
-                  <Info className="w-4 h-4 text-blue-600 flex-shrink-0 mt-0.5" />
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    <strong>Field-Level Hesitation Active:</strong> Focusing an input begins measuring
-                    pause time strictly for that specific field. Leaving the field or typing resets pause time.
-                    Telemetry streams continuously every 0.5–1s.
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setHelpDismissed(true);
+                    onReset();
+                  }}
+                  className="text-xs border-rose-300 bg-white hover:bg-rose-50 text-rose-900 self-start sm:self-auto"
+                  leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                >
+                  Dismiss
+                </Button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {!isWizardMorphed && healedUi}
+
+        <AnimatePresence mode="wait" initial={false}>
+          {isSubmitted ? (
+            <motion.div
+              key="submitted-state"
+              layout
+              initial={{ opacity: 0, y: 8, scale: 0.985 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.985 }}
+              transition={SWAP_TRANSITION}
+            >
+              <Card
+                role="status"
+                aria-live="polite"
+                className="border-emerald-200 bg-emerald-50/60 p-6 sm:p-8 text-center space-y-4"
+              >
+                <div className="w-12 h-12 mx-auto rounded-full bg-emerald-100 flex items-center justify-center text-emerald-700">
+                  <CheckCircle2 className="w-7 h-7" aria-hidden="true" />
+                </div>
+                <div className="space-y-1.5">
+                  <h3 className="text-lg font-bold text-slate-900">Submission Complete (Demo Only)</h3>
+                  <p className="text-sm text-slate-700 max-w-lg mx-auto leading-relaxed">
+                    Your Schedule FT-889 demo filing for EIN <strong>{formData.tax_id}</strong> (
+                    {formData.fiscal_period}) with reconciled net tax liability{' '}
+                    <strong>${formatDollarDisplay(formData.net_tax_liability || '0.00')}</strong> passed all checks.
+                  </p>
+                  <p className="text-xs font-medium text-emerald-800">
+                    Demo only — no real data was sent or filed.
                   </p>
                 </div>
-              )}
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Monitored Field: annual_income */}
-                <div className="relative">
-                  <Input
-                    id="annual_income"
-                    name="annual_income"
-                    label="Gross Annual Operating Income ($)"
-                    tooltip="Consolidated gross pre-tax income from all qualifying operations"
-                    value={formData.annual_income}
-                    onChange={(e) => handleInputChange('annual_income', e.target.value)}
-                    onFocus={() => onFieldFocus('annual_income', formData.annual_income)}
-                    onBlur={onFieldBlur}
-                    placeholder="e.g. 50000"
-                    leftAddon={<span className="text-sm font-bold text-slate-500">$</span>}
-                    helperText={
-                      isFieldStuck('annual_income')
-                        ? 'Cognitive friction spike detected on this field'
-                        : undefined
-                    }
-                    isStuck={isFieldStuck('annual_income')}
-                    required
-                  />
-                  {isFieldStuck('annual_income') && (
-                    <div className="absolute right-3 top-8 flex items-center gap-1 text-rose-600 text-xs font-semibold">
-                      <AlertCircle className="w-4 h-4" />
-                      <span>Friction Target</span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleResetForm}
+                  leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                >
+                  File Another Demo Return
+                </Button>
+              </Card>
+            </motion.div>
+          ) : isWizardMorphed && healedUi ? (
+            <motion.div
+              key="morphed-wizard-state"
+              layout
+              initial={{ opacity: 0, y: 8, scale: 0.985 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.985 }}
+              transition={SWAP_TRANSITION}
+            >
+              {healedUi}
+            </motion.div>
+          ) : (
+            <motion.div
+              key="static-form-state"
+              layout
+              initial={{ opacity: 0, y: 8, scale: 0.985 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.985 }}
+              transition={SWAP_TRANSITION}
+            >
+              <form onSubmit={handleSubmit} noValidate>
+                <Card className={showInlineHelp && targetField in formData ? 'ring-2 ring-indigo-300 border-indigo-300' : ''}>
+                  <CardHeader className="bg-slate-50/70">
+                    <div className="flex flex-wrap items-center justify-between w-full gap-2">
+                      <div className="flex items-center gap-2">
+                        <Landmark className="w-4 h-4 text-indigo-600" aria-hidden="true" />
+                        <h3 className="text-sm font-bold text-slate-900">Finance &amp; Tax Form</h3>
+                      </div>
+                      {isDebug && (
+                        <Badge variant={showInlineHelp ? 'danger' : 'info'} size="sm" dot>
+                          {showInlineHelp ? 'Friction Triggered' : 'Actively Monitored'}
+                        </Badge>
+                      )}
                     </div>
-                  )}
-                </div>
+                  </CardHeader>
 
-                {/* Tax ID */}
-                <div className="relative">
-                  <Input
-                    id="tax_id"
-                    name="tax_id"
-                    label="Federal Tax ID / EIN"
-                    value={formData.tax_id}
-                    onChange={(e) => handleInputChange('tax_id', e.target.value)}
-                    onFocus={() => onFieldFocus('tax_id', formData.tax_id)}
-                    onBlur={onFieldBlur}
-                    placeholder="XX-XXXXXXX"
-                    helperText={
-                      isFieldStuck('tax_id')
-                        ? 'Cognitive friction spike detected on this field'
-                        : 'Standard 9-digit IRS identifier'
-                    }
-                    isStuck={isFieldStuck('tax_id')}
-                  />
-                  {isFieldStuck('tax_id') && (
-                    <div className="absolute right-3 top-8 flex items-center gap-1 text-rose-600 text-xs font-semibold">
-                      <AlertCircle className="w-4 h-4" />
-                      <span>Friction Target</span>
+                  <CardBody className="space-y-6">
+                    {/* Top Progress Indicator */}
+                    <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-slate-800">
+                          {completedRequiredCount} of {totalRequiredCount} required fields complete
+                        </span>
+                        <span className="font-mono font-semibold text-indigo-700">
+                          {Math.round((completedRequiredCount / totalRequiredCount) * 100)}%
+                        </span>
+                      </div>
+                      <ProgressBar
+                        value={completedRequiredCount}
+                        max={totalRequiredCount}
+                        showValueText={false}
+                        colorScheme={completedRequiredCount === totalRequiredCount ? 'emerald' : 'blue'}
+                        size="sm"
+                      />
                     </div>
-                  )}
-                </div>
 
-                {/* Monthly Debt */}
-                <div className="relative">
-                  <Input
-                    id="monthly_debt"
-                    name="monthly_debt"
-                    label="Monthly Debt Service ($)"
-                    value={formData.monthly_debt}
-                    onChange={(e) => handleInputChange('monthly_debt', e.target.value)}
-                    onFocus={() => onFieldFocus('monthly_debt', formData.monthly_debt)}
-                    onBlur={onFieldBlur}
-                    placeholder="e.g. 3800"
-                    leftAddon={<span className="text-sm font-bold text-slate-500">$</span>}
-                    helperText={
-                      isFieldStuck('monthly_debt')
-                        ? 'Cognitive friction spike detected on this field'
-                        : undefined
-                    }
-                    isStuck={isFieldStuck('monthly_debt')}
-                  />
-                  {isFieldStuck('monthly_debt') && (
-                    <div className="absolute right-3 top-8 flex items-center gap-1 text-rose-600 text-xs font-semibold">
-                      <AlertCircle className="w-4 h-4" />
-                      <span>Friction Target</span>
-                    </div>
-                  )}
-                </div>
+                    {isDebug && (
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2.5">
+                        <Info className="w-4 h-4 text-blue-600 flex-shrink-0 mt-0.5" aria-hidden="true" />
+                        <p className="text-xs text-slate-700 leading-relaxed">
+                          <strong>Field-Level Hesitation Active:</strong> Pausing on a focused field increases pause time; typing or blurring resets it.
+                        </p>
+                      </div>
+                    )}
 
-                {/* Collateral Valuation */}
-                <div className="relative">
-                  <Input
-                    id="collateral_valuation"
-                    name="collateral_valuation"
-                    label="Appraised Collateral ($)"
-                    value={formData.collateral_valuation}
-                    onChange={(e) => handleInputChange('collateral_valuation', e.target.value)}
-                    onFocus={() => onFieldFocus('collateral_valuation', formData.collateral_valuation)}
-                    onBlur={onFieldBlur}
-                    placeholder="e.g. 185000"
-                    leftAddon={<span className="text-sm font-bold text-slate-500">$</span>}
-                    helperText={
-                      isFieldStuck('collateral_valuation')
-                        ? 'Cognitive friction spike detected on this field'
-                        : undefined
-                    }
-                    isStuck={isFieldStuck('collateral_valuation')}
-                  />
-                  {isFieldStuck('collateral_valuation') && (
-                    <div className="absolute right-3 top-8 flex items-center gap-1 text-rose-600 text-xs font-semibold">
-                      <AlertCircle className="w-4 h-4" />
-                      <span>Friction Target</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </CardBody>
-          </Card>
+                    {submitError && (
+                      <div
+                        role="alert"
+                        className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-medium text-red-800 flex items-start gap-2"
+                      >
+                        <AlertCircle className="w-4 h-4 text-red-600 flex-shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>{submitError}</span>
+                      </div>
+                    )}
 
-          {/* Section 3: Legal Disclosures */}
-          <Card id="section-attestation" className="scroll-mt-28">
-            <CardHeader>
-              <div className="flex items-center gap-2">
-                <FileText className="w-4 h-4 text-indigo-600" />
-                <h3 className="text-sm font-bold text-slate-900">Solvency Covenants & Attestation</h3>
-              </div>
-              <span className="aura-step-label">Step 03 / 03</span>
-            </CardHeader>
-            <CardBody className="space-y-4">
-              <label
-                className={`flex items-start gap-3 p-3.5 rounded-xl border transition-colors cursor-pointer ${isFieldStuck('covenant_compliance')
-                    ? 'border-rose-400 bg-rose-50/40 ring-2 ring-rose-200'
-                    : 'border-slate-200 bg-slate-50/50 hover:bg-slate-50'
-                  }`}
-                onFocus={() => onFieldFocus('covenant_compliance', formData.covenant_compliance ? 'true' : 'false')}
-                onBlur={onFieldBlur}
-              >
-                <input
-                  type="checkbox"
-                  id="covenant_compliance"
-                  name="covenant_compliance"
-                  checked={formData.covenant_compliance}
-                  onChange={(e) => handleCheckboxChange(e.target.checked)}
-                  onFocus={() => onFieldFocus('covenant_compliance', formData.covenant_compliance ? 'true' : 'false')}
-                  onBlur={onFieldBlur}
-                  className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-4 h-4"
-                />
-                <span className="text-xs text-slate-700 leading-relaxed select-none">
-                  I certify under penalty of perjury that the submitted financials, income totals, and
-                  collateral metrics are accurate and reflect bona fide commercial activity.
-                </span>
-              </label>
-            </CardBody>
-            <CardFooter>
-              <div className="flex items-center gap-2 text-xs text-slate-500">
-                <Lock className="w-3.5 h-3.5 text-slate-400" />
-                <span>Audited via Infotact Secure Financial Gateway</span>
-              </div>
-              <Button
-                type="submit"
-                variant="primary"
-                size="md"
-                rightIcon={<ArrowRight className="w-4 h-4" />}
-                className="shadow-md"
-                isLoading={isSubmitting}
-              >
-                Submit Application
-              </Button>
-            </CardFooter>
-          </Card>
-        </form>
-      )}
-      <div className="aura-footer flex flex-wrap items-center justify-center gap-x-3 gap-y-1 pt-1 text-[10px] font-medium tracking-wide">
-        <span>© AuraGen</span><span>•</span><span>Adaptive interface experience</span><span>•</span><span>Secure application workflow</span>
+                    {/* Section 1: Entity Details */}
+                    <section aria-labelledby="section-entity-details" className="space-y-4">
+                      <div id="section-entity-details">
+                        <FormSectionHeader
+                          title="Entity Details"
+                          description="Identify your organization, reporting quarter, industry code, and accounting basis."
+                          stepLabel="Section 1 of 4"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+                        {renderTextField('tax_id')}
+                        {renderTextField('fiscal_period')}
+                        {renderTextField('naics_code')}
+
+                        {/* Statutory Accounting Basis Select */}
+                        <div className="relative w-full space-y-1.5 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <label
+                              htmlFor="accounting_method"
+                              className="block text-xs font-semibold uppercase tracking-wider text-slate-800"
+                            >
+                              Statutory Tax Accounting Basis
+                            </label>
+                            <FieldTooltip
+                              label="Statutory Tax Accounting Basis"
+                              content="Choose the accounting basis your business uses for Schedule FT-889 tax reporting (Accrual under IRC §451(b), Hybrid §448(c), or Mark-to-Market §475(f))."
+                            />
+                          </div>
+
+                          <div className="relative rounded-xl shadow-sm">
+                            <select
+                              id="accounting_method"
+                              name="accounting_method"
+                              value={formData.accounting_method}
+                              onChange={(e) => applyFieldWithLiveValidation('accounting_method', e.target.value)}
+                              onFocus={() => onFieldFocus('accounting_method', formData.accounting_method)}
+                              onBlur={() => handleFieldBlurWithValidation('accounting_method')}
+                              aria-invalid={Boolean(fieldErrors.accounting_method)}
+                              aria-required={true}
+                              aria-describedby={
+                                fieldErrors.accounting_method
+                                  ? 'accounting_method-error'
+                                  : 'accounting_method-desc'
+                              }
+                              required
+                              className={`block w-full min-h-[46px] rounded-xl border text-sm transition-all py-2.5 pl-3.5 pr-10 text-slate-900 focus:outline-none ${
+                                fieldErrors.accounting_method
+                                  ? 'bg-white border-red-500 focus:border-red-600 focus:ring-4 focus:ring-red-500/15'
+                                  : isFieldStuck('accounting_method')
+                                  ? 'border-amber-500 ring-2 ring-amber-200 bg-amber-50/40 focus:ring-4 focus:ring-amber-300/50'
+                                  : accountingValid
+                                  ? 'bg-white border-emerald-500 focus:border-emerald-600 focus:ring-4 focus:ring-emerald-500/15'
+                                  : 'bg-[#fbfcff] border-slate-300 hover:border-slate-400 focus:bg-white focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15'
+                              }`}
+                            >
+                              <option value="">Select accounting basis...</option>
+                              {ACCOUNTING_METHODS.map((method) => (
+                                <option key={method} value={method}>
+                                  {method}
+                                </option>
+                              ))}
+                            </select>
+                            {accountingValid && (
+                              <div className="pointer-events-none absolute inset-y-0 right-8 flex items-center">
+                                <CheckCircle2
+                                  className="w-4 h-4 text-emerald-600"
+                                  aria-hidden="true"
+                                  data-testid="accounting_method-valid-icon"
+                                />
+                              </div>
+                            )}
+                          </div>
+
+                          {fieldErrors.accounting_method ? (
+                            <p
+                              id="accounting_method-error"
+                              role="alert"
+                              className="flex items-center gap-1.5 text-xs font-medium text-red-700"
+                            >
+                              <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
+                              <span>{fieldErrors.accounting_method}</span>
+                            </p>
+                          ) : (
+                            <p id="accounting_method-desc" className="text-xs text-slate-600">
+                              Select the basis used for this filing
+                            </p>
+                          )}
+
+                          <AnimatePresence>
+                            {isFieldStuck('accounting_method') && (
+                              <InlineHelpBox
+                                fieldId="accounting_method"
+                                onFillExample={handleFillExample}
+                                onOpenWizardMode={onOpenWizardMode}
+                                onClose={() => {
+                                  setHelpDismissed(true);
+                                  onReset();
+                                }}
+                              />
+                            )}
+                          </AnimatePresence>
+                        </div>
+                      </div>
+                    </section>
+
+                    {/* Section 2: Revenue & Deductions */}
+                    <section aria-labelledby="section-revenue-deductions" className="space-y-4">
+                      <div id="section-revenue-deductions">
+                        <FormSectionHeader
+                          title="Revenue &amp; Deductions"
+                          description="Enter gross annual revenue, allowable deductions, and disallowed interest add-back."
+                          stepLabel="Section 2 of 4"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+                        {renderTextField('annual_income')}
+                        {renderTextField('deductible_expenses')}
+                        {renderTextField('interest_disallowance')}
+                      </div>
+                    </section>
+
+                    {/* Section 3: Tax Computation */}
+                    <section aria-labelledby="section-tax-computation" className="space-y-4">
+                      <div id="section-tax-computation">
+                        <FormSectionHeader
+                          title="Tax Computation"
+                          description="Provide your blended tax rate to calculate reconciled net tax liability."
+                          stepLabel="Section 3 of 4"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+                        {renderTextField('effective_tax_rate')}
+                        {renderTextField('net_tax_liability')}
+                      </div>
+                    </section>
+
+                    {/* Section 4: Declaration */}
+                    <section aria-labelledby="section-declaration" className="space-y-4">
+                      <div id="section-declaration">
+                        <FormSectionHeader
+                          title="Declaration"
+                          description="Enter the preparer tax ID and confirm your entries before submitting."
+                          stepLabel="Section 4 of 4"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+                        {renderTextField('ptin_code')}
+                      </div>
+
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold uppercase tracking-wider text-slate-800">
+                            Filing Attestation
+                          </span>
+                          <FieldTooltip
+                            label="Filing Attestation"
+                            content="Tick this box to certify that the figures entered in this Schedule FT-889 demo return are complete and reconciled."
+                          />
+                        </div>
+
+                        <label
+                          htmlFor="covenant_compliance"
+                          className={`flex items-start justify-between gap-3 p-3.5 rounded-xl border transition-colors cursor-pointer ${
+                            isFieldStuck('covenant_compliance')
+                              ? 'border-amber-500 bg-amber-50/40 ring-2 ring-amber-200'
+                              : fieldErrors.covenant_compliance
+                              ? 'border-red-500 bg-red-50/40'
+                              : covenantValid
+                              ? 'border-emerald-500 bg-emerald-50/30'
+                              : 'border-slate-300 bg-slate-50/60 hover:bg-slate-50'
+                          }`}
+                        >
+                          <span className="flex items-start gap-3">
+                            <input
+                              type="checkbox"
+                              id="covenant_compliance"
+                              name="covenant_compliance"
+                              checked={formData.covenant_compliance}
+                              onChange={(e) =>
+                                applyFieldWithLiveValidation('covenant_compliance', e.target.checked)
+                              }
+                              onFocus={() =>
+                                onFieldFocus(
+                                  'covenant_compliance',
+                                  formData.covenant_compliance ? 'true' : 'false'
+                                )
+                              }
+                              onBlur={() => handleFieldBlurWithValidation('covenant_compliance')}
+                              aria-invalid={Boolean(fieldErrors.covenant_compliance)}
+                              aria-required={true}
+                              aria-describedby={
+                                fieldErrors.covenant_compliance
+                                  ? 'covenant_compliance-error'
+                                  : 'covenant_compliance-desc'
+                              }
+                              className="mt-0.5 rounded border-slate-400 text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 w-4 h-4 flex-shrink-0"
+                            />
+                            <span className="text-xs text-slate-800 leading-relaxed select-none">
+                              I confirm that the figures entered in this Schedule FT-889 demo form are complete and reconciled.
+                            </span>
+                          </span>
+                          {covenantValid && (
+                            <CheckCircle2
+                              className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5"
+                              aria-hidden="true"
+                              data-testid="covenant_compliance-valid-icon"
+                            />
+                          )}
+                        </label>
+
+                        {fieldErrors.covenant_compliance ? (
+                          <p
+                            id="covenant_compliance-error"
+                            role="alert"
+                            className="flex items-center gap-1.5 text-xs font-medium text-red-700"
+                          >
+                            <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
+                            <span>{fieldErrors.covenant_compliance}</span>
+                          </p>
+                        ) : (
+                          <p id="covenant_compliance-desc" className="text-xs text-slate-600">
+                            Required confirmation before submitting
+                          </p>
+                        )}
+
+                        <AnimatePresence>
+                          {isFieldStuck('covenant_compliance') && (
+                            <InlineHelpBox
+                              fieldId="covenant_compliance"
+                              onFillExample={handleFillExample}
+                              onOpenWizardMode={onOpenWizardMode}
+                              onClose={() => {
+                                setHelpDismissed(true);
+                                onReset();
+                              }}
+                            />
+                          )}
+                        </AnimatePresence>
+                      </div>
+                    </section>
+                  </CardBody>
+
+                  <CardFooter className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                    <p
+                      aria-live="polite"
+                      className={`text-xs ${
+                        isFormValid ? 'font-medium text-emerald-700' : 'text-slate-600'
+                      }`}
+                    >
+                      {isFormValid
+                        ? 'All required fields complete — ready to submit'
+                        : `Complete ${remainingRequiredCount} more required ${
+                            remainingRequiredCount === 1 ? 'field' : 'fields'
+                          }`}
+                    </p>
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      size="md"
+                      disabled={!isFormValid || isSubmitting}
+                      isLoading={isSubmitting}
+                      rightIcon={<ArrowRight className="w-4 h-4" />}
+                      className="shadow-md w-full sm:w-auto"
+                    >
+                      Submit Finance &amp; Tax Filing
+                    </Button>
+                  </CardFooter>
+                </Card>
+              </form>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </MotionConfig>
+
+      <div className="aura-footer flex flex-wrap items-center justify-center gap-x-3 gap-y-1 pt-1 text-xs font-medium tracking-wide">
+        <span>© AuraGen</span>
+        <span>•</span>
+        <span>Adaptive interface experience</span>
       </div>
     </div>
   );

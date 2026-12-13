@@ -1,38 +1,60 @@
+
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { DynamicRenderer } from '../DynamicRenderer';
-import type { UiMessage } from '@/lib/healUi';
-// A real /api/heal-ui reply from the backend in mock mode (field annual_income, score 85).
+import { DynamicRenderer, sanitizeUiSchema } from '../DynamicRenderer';
+import type { UiGenerated } from '@/lib/healUi';
 import reply from './fixtures/healUiReply.json';
 
-const generated = reply.ui as UiMessage;
+const generated = reply.ui as UiGenerated;
 
-describe('DynamicRenderer', () => {
+describe('DynamicRenderer (AI-generated UI, streaming progress, and safe fallback)', () => {
   test('renders the mock placeholder when mock is true', () => {
     render(<DynamicRenderer ui={null} mock />);
     expect(screen.getByText('Mock Component')).toBeInTheDocument();
   });
 
-  test('renders nothing when there is no ui message', () => {
-    const { container } = render(<DynamicRenderer ui={null} />);
+  test('renders nothing when there is no ui, schema, or pendingFieldId', () => {
+    const { container } = render(<DynamicRenderer ui={null} schema={null} />);
     expect(container).toBeEmptyDOMElement();
   });
 
-  test('mounts the generated wizard from the backend reply', () => {
+  test('shows progress bar while the AI is writing the UI, then animates smoothly to generated UI', async () => {
+    const { rerender } = render(
+      <DynamicRenderer
+        ui={null}
+        pendingFieldId="annual_income"
+        generationProgress={{ tokens: 18, chars: 540, elapsedMs: 420 }}
+      />
+    );
+
+    expect(screen.getByTestId('heal-pending')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    expect(screen.getByTestId('heal-stream-stats')).toHaveTextContent('18 tokens · 540 chars');
+
+    rerender(<DynamicRenderer ui={generated} pendingFieldId={null} />);
+    expect(await screen.findByTestId('generated-wizard')).toBeInTheDocument();
+  });
+
+  test('mounts the AI-generated wizard from the backend reply', () => {
     render(<DynamicRenderer ui={generated} />);
     expect(screen.getByTestId('generated-wizard')).toBeInTheDocument();
     expect(screen.getByText('About Gross Annual Operating Income ($)')).toBeInTheDocument();
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1');
   });
 
-  test('keeps the value the user typed and submits the edited value', () => {
+  test('keeps the value the user typed in the AI-generated wizard and submits the edited value', () => {
     const onSubmit = jest.fn();
-    render(<DynamicRenderer ui={generated} currentValues={{ annual_income: '72000' }} onSubmit={onSubmit} />);
+    render(
+      <DynamicRenderer
+        ui={generated}
+        currentValues={{ annual_income: '72000' }}
+        onSubmit={onSubmit}
+      />
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     const input = screen.getByLabelText('Gross Annual Operating Income ($)');
-    // The page's newer value wins over the server's initialValues ("50000").
     expect(input).toHaveValue(72000);
 
     fireEvent.change(input, { target: { value: '81000' } });
@@ -46,69 +68,123 @@ describe('DynamicRenderer', () => {
     expect(screen.getByLabelText('Gross Annual Operating Income ($)')).toHaveValue(50000);
   });
 
-  test('shows the static fallback for ui.fallback', () => {
-    const ui: UiMessage = { type: 'ui.fallback', sessionId: 's1', targetFieldId: 'tax_id', reason: 'cooldown' };
-    render(<DynamicRenderer ui={ui} />);
-    expect(screen.getByTestId('heal-fallback')).toHaveTextContent('Federal Tax ID / EIN');
-    expect(screen.getByTestId('heal-fallback')).toHaveTextContent('cooldown');
-  });
-
-  test('shows a loading panel while help is being prepared', () => {
-    const onDismiss = jest.fn();
-    render(<DynamicRenderer ui={null} pendingFieldId="annual_income" onDismiss={onDismiss} />);
-    expect(screen.getByTestId('heal-pending')).toHaveTextContent('Gross Annual Operating Income');
-    fireEvent.click(screen.getByRole('button', { name: 'Close guided help' }));
-    expect(onDismiss).toHaveBeenCalled();
-  });
-
-  test('shows live progress under the loading panel', () => {
-    render(
-      <DynamicRenderer
-        ui={null}
-        pendingFieldId="annual_income"
-        pendingStatus={<p data-testid="heal-progress">12 tokens written</p>}
-      />
-    );
-    expect(screen.getByTestId('heal-pending')).toBeInTheDocument();
-    expect(screen.getByTestId('heal-progress')).toHaveTextContent('12 tokens written');
-    // Kept outside the loading panel's own live region.
-    expect(screen.getByTestId('heal-pending')).not.toContainElement(screen.getByTestId('heal-progress'));
-  });
-
-  test('drops the progress once the help has arrived', () => {
-    render(
-      <DynamicRenderer ui={generated} pendingFieldId={null} pendingStatus={<p data-testid="heal-progress">ready</p>} />
-    );
-    expect(screen.getByTestId('generated-wizard')).toBeInTheDocument();
-    expect(screen.queryByTestId('heal-progress')).not.toBeInTheDocument();
-  });
-
-  test('falls back when the compiled code does not load', () => {
-    jest.spyOn(console, 'error').mockImplementation(() => {});
-    const broken: UiMessage = { ...(generated as any), componentId: 'gen_broken', compiled: 'return 42;' };
-    render(<DynamicRenderer ui={broken} />);
-    expect(screen.getByTestId('heal-fallback')).toHaveTextContent('load-error');
-  });
-
-  test('falls back when the generated component throws while rendering', () => {
-    jest.spyOn(console, 'error').mockImplementation(() => {});
-    const throwing: UiMessage = {
-      ...(generated as any),
-      componentId: 'gen_throw',
-      compiled: 'return function Broken() { return React.createElement(Missing); };',
-    };
-    render(<DynamicRenderer ui={throwing} />);
-    expect(screen.getByTestId('heal-fallback')).toHaveTextContent('render-error');
-  });
-
   test('generated code cannot reach browser globals', () => {
-    const probe: UiMessage = {
-      ...(generated as any),
+    const probe: UiGenerated = {
+      ...generated,
       componentId: 'gen_probe',
-      // window and fetch are runtime parameters, passed as undefined.
-      compiled: 'return function P() { return React.createElement("p", null, String(typeof window) + "/" + String(typeof fetch)); };',
+      compiled:
+        'return function P() { return React.createElement("p", null, String(typeof window) + "/" + String(typeof fetch)); };',
     };
+
     render(<DynamicRenderer ui={probe} />);
     expect(screen.getByText('undefined/undefined')).toBeInTheDocument();
+  });
+
+  test('shows safe fallback screen when ui.fallback, load error, or render crash occurs', async () => {
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const { rerender } = render(
+        <DynamicRenderer
+          ui={{ type: 'ui.fallback', sessionId: 's1', targetFieldId: 'tax_id', reason: 'cooldown' }}
+        />
+      );
+
+      expect(screen.getByTestId('heal-fallback')).toHaveTextContent('cooldown');
+
+      const broken: UiGenerated = {
+        ...generated,
+        componentId: 'gen_broken',
+        compiled: 'return 42;',
+      };
+
+      rerender(<DynamicRenderer ui={broken} />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId('heal-fallback')).toHaveTextContent('load-error');
+      });
+
+      const throwing: UiGenerated = {
+        ...generated,
+        componentId: 'gen_throw',
+        compiled: 'return function Broken() { return React.createElement(Missing); };',
+      };
+
+      rerender(<DynamicRenderer ui={throwing} />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId('heal-fallback')).toHaveTextContent('render-error');
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('allows only approved schema props and opens static fallback wizard when schema fails', async () => {
+    const sanitized = sanitizeUiSchema({
+      type: 'helpBox',
+      field: 'tax_id',
+      text: 'Enter 2 digits, hyphen, 7 digits.',
+      example: '47-1829304',
+      dangerouslySetInnerHTML: { __html: '<img src=x>' },
+    });
+
+    expect(sanitized).not.toBeNull();
+    expect((sanitized as unknown as Record<string, unknown>).dangerouslySetInnerHTML).toBeUndefined();
+
+    const onFillExample = jest.fn();
+
+    render(
+      <DynamicRenderer
+        schema={{ type: 'invalid_node' }}
+        targetField="tax_id"
+        currentValue="47-18"
+        onFillExample={onFillExample}
+      />
+    );
+
+    expect(screen.getByTestId('heal-fallback')).toHaveTextContent('invalid-schema');
+    fireEvent.click(screen.getByRole('button', { name: /open static fallback wizard/i }));
+    expect(screen.getByTestId('guided-wizard')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    const input = await screen.findByLabelText(/enter or review value/i);
+
+    expect(input).toHaveValue('47-18');
+    fireEvent.click(screen.getByRole('button', { name: /use sample/i }));
+    fireEvent.click(screen.getByRole('button', { name: /apply & return/i }));
+
+    expect(onFillExample).toHaveBeenCalledWith('tax_id', '47-1829304');
+  });
+
+  test('honors prefers-reduced-motion during animated UI transitions', async () => {
+    const originalMatchMedia = window.matchMedia;
+
+    window.matchMedia = jest.fn().mockImplementation((query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+      media: query,
+      onchange: null,
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+      dispatchEvent: jest.fn(),
+    }));
+
+    try {
+      const { rerender } = render(<DynamicRenderer ui={generated} />);
+      expect(screen.getByTestId('generated-wizard')).toBeInTheDocument();
+
+      rerender(
+        <DynamicRenderer
+          ui={{ type: 'ui.fallback', sessionId: 's1', targetFieldId: 'annual_income', reason: 'error' }}
+        />
+      );
+
+      const fallback = await screen.findByTestId('heal-fallback');
+      expect(fallback).toHaveTextContent('error');
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
   });
 });

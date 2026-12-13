@@ -95,34 +95,58 @@ export function validateTelemetryPayload(data: unknown): ValidationResult {
   };
 }
 
+export interface ScoreBreakdown {
+  score: number;
+  triggerAI: boolean;
+  speedPoints: number;
+  speedMax: 15;
+  pausePoints: number;
+  pauseMax: 35;
+  ragePoints: number;
+  rageMax: 40;
+  level: 'low' | 'moderate' | 'high';
+  threshold: 70;
+}
+
+export function getCognitiveScoreBreakdown(
+  mouseSpeed: number,
+  pauseTime: number,
+  rageClicks: number
+): ScoreBreakdown {
+  let speedPoints = 0;
+  if (mouseSpeed >= 350) {
+    speedPoints = 15;
+  } else if (mouseSpeed >= 100) {
+    speedPoints = 10;
+  } else if (mouseSpeed >= 20) {
+    speedPoints = 5;
+  }
+
+  const pausePoints = Math.min(35, Math.floor(Math.max(0, pauseTime)) * 7);
+  const ragePoints = Math.min(40, Math.max(0, rageClicks) * 10);
+  const score = Math.min(100, Math.max(0, Math.round(speedPoints + pausePoints + ragePoints)));
+  const triggerAI = score >= 70;
+  const level = score < 40 ? 'low' : score < 70 ? 'moderate' : 'high';
+
+  return {
+    score,
+    triggerAI,
+    speedPoints,
+    speedMax: 15,
+    pausePoints,
+    pauseMax: 35,
+    ragePoints,
+    rageMax: 40,
+    level,
+    threshold: 70,
+  };
+}
+
 export function computeCognitiveScore(mouseSpeed: number, pauseTime: number, rageClicks: number): {
   score: number;
   triggerAI: boolean;
 } {
-  // Speed component
-  let speedComponent = 0;
-  if (mouseSpeed >= 350) {
-    speedComponent = 15;
-  } else if (mouseSpeed >= 100) {
-    speedComponent = 10;
-  } else if (mouseSpeed >= 20) {
-    speedComponent = 5;
-  } else {
-    speedComponent = 0;
-  }
-
-  // Pause component (up to 35 pts)
-  const pauseComponent = Math.min(35, Math.floor(Math.max(0, pauseTime)) * 7);
-
-  // Rage component (up to 40 pts)
-  const rageComponent = Math.min(40, Math.max(0, rageClicks) * 10);
-
-  const rawScore = speedComponent + pauseComponent + rageComponent;
-  const score = Math.min(100, Math.max(0, Math.round(rawScore)));
-
-  // Same rule as the backend (server/telemetryService.js, /api/heal-ui): the score alone decides.
-  const triggerAI = score >= 70;
-
+  const { score, triggerAI } = getCognitiveScoreBreakdown(mouseSpeed, pauseTime, rageClicks);
   return { score, triggerAI };
 }
 
