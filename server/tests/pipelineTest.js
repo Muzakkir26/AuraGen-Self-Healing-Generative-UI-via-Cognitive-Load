@@ -18,7 +18,11 @@ test.beforeEach(() => {
 });
 
 test("Scoring engine distinguishes calm vs frustrated telemetry", () => {
-  assert.equal(calculateScore(20, 1, 0), 0);
+  // No movement, no pause, no clicks scores 0; light, steady activity stays well below the trigger.
+  assert.equal(calculateScore(0, 0, 0), 0);
+  const calmScore = calculateScore(20, 1, 0);
+  assert.equal(calmScore, 12, "speed 20 px/s = 5 points, 1 s pause = 7 points");
+  assert.ok(calmScore < 70, `Expected calm score < 70, got ${calmScore}`);
   const frustratedScore = calculateScore(120, 5, 4);
   assert.ok(frustratedScore >= 70, `Expected frustrated score >= 70, got ${frustratedScore}`);
 });
