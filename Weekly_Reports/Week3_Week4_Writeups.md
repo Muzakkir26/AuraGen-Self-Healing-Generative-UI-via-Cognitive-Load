@@ -1,7 +1,7 @@
 # AuraGen: Week 3 and Week 4 Write-ups
 
-**Project:** AuraGen, Self-Healing Generative UI via Cognitive Load (Infotact GenAI Internship, Project 1)
-**Period covered:** Week 3 (generation audit, contextual awareness, score-spike proof) and Week 4 (latency, streaming, morphing UI, fallback states, final QA)
+**Project:** AuraGen, Self-Healing Generative UI via Cognitive Load (Infotact GenAI Internship, Project 1)  
+**Period covered:** Week 3 (generation audit, contextual awareness, score-spike proof) and Week 4 (latency, streaming, morphing UI, fallback states, final QA)  
 **Source:** commit history of the `Member-01` to `Member-04` branches and `main`, up to 14 Dec 2026
 
 Week plan from the project brief:
