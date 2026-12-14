@@ -45,10 +45,10 @@ export function PortalHeader({ isDebug = false, connectionStatus = 'connected', 
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 truncate">
-                AuraGen <span className="font-semibold text-slate-500">/</span> <span className="text-slate-700">Finance Portal</span>
+                AuraGen<span className="hidden sm:inline"> <span className="font-semibold text-slate-500">/</span> <span className="text-slate-700">Finance Portal</span></span>
               </h1>
             </div>
-            <p className="text-[11px] sm:text-xs text-slate-600 flex items-center gap-1.5 truncate">
+            <p className="hidden sm:flex text-xs text-slate-600 items-center gap-1.5 truncate">
               <span>Adaptive experience</span>
               <span className="text-slate-400">•</span>
               <span className="text-indigo-700 font-semibold">Cognitive-aware workflow</span>
@@ -75,7 +75,7 @@ export function PortalHeader({ isDebug = false, connectionStatus = 'connected', 
               </Link>
             ))}
           </nav>
-          <div className="hidden sm:flex items-center gap-2 text-xs font-medium text-slate-700 bg-white px-3.5 py-1.5 rounded-xl border border-slate-200 shadow-sm">
+          <div className="hidden md:flex items-center gap-2 text-xs font-medium text-slate-700 bg-white px-3.5 py-1.5 rounded-xl border border-slate-200 shadow-sm">
             <ShieldCheck className="w-4 h-4 text-emerald-600" aria-hidden="true" />
             <span>Demo environment</span>
           </div>

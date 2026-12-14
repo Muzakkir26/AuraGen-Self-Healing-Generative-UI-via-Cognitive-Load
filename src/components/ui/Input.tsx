@@ -53,7 +53,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
           <div className="flex items-center justify-between gap-2">
             <label
               htmlFor={inputId}
-              className="block text-xs font-semibold uppercase tracking-wider text-slate-800"
+              className="block text-[13px] font-semibold text-slate-800"
             >
               {label}
             </label>
@@ -73,7 +73,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             id={inputId}
             readOnly={readOnly}
             className={clsx(
-              'block w-full min-h-[46px] rounded-xl border text-sm transition-all py-2.5 text-slate-900 placeholder:text-[#566378]',
+              'block w-full min-h-[46px] rounded-xl border text-sm transition-all py-2.5 text-slate-900 placeholder:text-slate-500',
               leftAddon ? 'pl-8' : 'pl-3.5',
               trailingCount >= 2 ? 'pr-16' : hasTrailingItems ? 'pr-10' : 'pr-3.5',
               readOnly

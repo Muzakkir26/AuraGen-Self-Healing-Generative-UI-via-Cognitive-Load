@@ -8,6 +8,7 @@ import { Card, CardHeader, CardBody, CardFooter } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { FieldTooltip } from '@/components/ui/FieldTooltip';
+import { FilingSummary, type FilingSectionStatus } from '@/components/portal/FilingSummary';
 import { getFieldHelp } from '@/lib/fieldHelp';
 import {
   INITIAL_FORM_DATA,
@@ -24,6 +25,9 @@ import {
 import {
   Landmark,
   AlertCircle,
+  Check,
+  Clock3,
+  ShieldCheck,
   CheckCircle2,
   ArrowRight,
   Info,
@@ -181,6 +185,21 @@ const LIABILITY_INPUT_FIELDS = new Set<FinanceTaxFieldKey>([
   'effective_tax_rate',
 ]);
 
+const FORM_SECTIONS: { id: string; title: string; fields: FinanceTaxFieldKey[] }[] = [
+  {
+    id: 'section-entity-details',
+    title: 'Entity Details',
+    fields: ['tax_id', 'fiscal_period', 'naics_code', 'accounting_method'],
+  },
+  {
+    id: 'section-revenue-deductions',
+    title: 'Revenue & Deductions',
+    fields: ['annual_income', 'deductible_expenses', 'interest_disallowance'],
+  },
+  { id: 'section-tax-computation', title: 'Tax Computation', fields: ['effective_tax_rate'] },
+  { id: 'section-declaration', title: 'Declaration', fields: ['ptin_code', 'covenant_compliance'] },
+];
+
 function InlineHelpBox({
   fieldId,
   computedExample,
@@ -267,19 +286,45 @@ function InlineHelpBox({
 function FormSectionHeader({
   title,
   description,
-  stepLabel,
+  step,
+  totalSteps,
+  status,
 }: {
   title: string;
   description: string;
-  stepLabel: string;
+  step: number;
+  totalSteps: number;
+  status?: FilingSectionStatus;
 }) {
+  const complete = Boolean(status && status.done === status.total);
   return (
-    <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1 border-b border-slate-200 pb-2.5">
-      <div>
-        <h4 className="text-sm font-bold text-slate-900">{title}</h4>
-        <p className="text-xs text-slate-600 mt-0.5">{description}</p>
+    <div className="flex items-start gap-3.5 border-b border-slate-100 pb-3.5">
+      <span
+        className={`mt-0.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl text-sm font-bold transition-colors ${
+          complete ? 'bg-emerald-500 text-white shadow-sm shadow-emerald-500/30' : 'aura-step-badge'
+        }`}
+        aria-hidden="true"
+      >
+        {complete ? <Check className="h-4 w-4" strokeWidth={3} /> : step}
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h4 className="text-[15px] font-bold text-slate-900">{title}</h4>
+          <span className="sr-only">
+            Section {step} of {totalSteps}
+          </span>
+          {status && (
+            <span
+              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                complete ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
+              }`}
+            >
+              {complete ? 'Complete' : `${status.done} of ${status.total}`}
+            </span>
+          )}
+        </div>
+        <p className="text-xs text-slate-600 mt-1">{description}</p>
       </div>
-      <span className="aura-step-label self-start sm:self-center flex-shrink-0">{stepLabel}</span>
     </div>
   );
 }
@@ -321,6 +366,29 @@ export function ComplexFinancialForm({
   );
   const totalRequiredCount = REQUIRED_USER_FIELDS.length;
   const remainingRequiredCount = totalRequiredCount - completedRequiredCount;
+
+  const sectionStatuses: FilingSectionStatus[] = useMemo(
+    () =>
+      FORM_SECTIONS.map((section) => ({
+        id: section.id,
+        title: section.title,
+        total: section.fields.length,
+        done: section.fields.filter((key) => isFieldValueValid(key, formData)).length,
+      })),
+    [formData]
+  );
+  const sectionStatus = (id: string) => sectionStatuses.find((section) => section.id === id);
+
+  const liabilityEstimate = useMemo(
+    () => ({
+      revenue: formatDollarDisplay(formData.annual_income),
+      deductions: formatDollarDisplay(formData.deductible_expenses),
+      addBack: formatDollarDisplay(formData.interest_disallowance),
+      rate: formData.effective_tax_rate.trim(),
+      total: computedLiability !== null ? formatDollarDisplay(computedLiability) : null,
+    }),
+    [formData, computedLiability]
+  );
 
   // Restore caret position after formatting dollar inputs with thousands separators.
   useLayoutEffect(() => {
@@ -702,22 +770,32 @@ export function ComplexFinancialForm({
   return (
     <div className="space-y-4">
       {/* Compact Hero Section */}
-      <section className="aura-hero rounded-2xl px-4 py-4 sm:px-6 sm:py-5 text-white">
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-violet-100">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
-                Demo environment
-              </span>
-              <span className="text-xs font-medium text-indigo-100">Form FT-889</span>
-            </div>
-            <h2 className="text-lg sm:text-2xl font-bold tracking-tight">
+      <section className="aura-hero rounded-3xl px-5 py-5 sm:px-8 sm:py-7 text-white">
+        <div className="aura-hero-grid relative z-10">
+          <div className="space-y-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-indigo-100">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" aria-hidden="true" />
+              Schedule FT-889 · Demo
+            </span>
+            <h2 className="text-xl sm:text-[28px] font-bold leading-tight tracking-tight">
               Finance &amp; Tax <span className="text-cyan-200">Reconciliation</span>
             </h2>
-            <p className="text-xs sm:text-sm text-indigo-100">
-              Complete the Schedule FT-889 sections below. Net tax liability updates automatically from your figures.
+            <p className="max-w-xl text-xs sm:text-sm leading-relaxed text-indigo-100/90">
+              Four short sections. Your net tax liability is worked out for you as you type, and help appears
+              on its own if a field slows you down.
             </p>
+          </div>
+          <div className="hidden sm:flex gap-3">
+            <div className="aura-hero-stat">
+              <Clock3 className="h-4 w-4 text-cyan-200" aria-hidden="true" />
+              <p className="mt-2 text-lg font-bold leading-none">~5 min</p>
+              <p className="mt-1 text-[11px] text-indigo-100/80">4 sections · 10 fields</p>
+            </div>
+            <div className="aura-hero-stat">
+              <ShieldCheck className="h-4 w-4 text-emerald-300" aria-hidden="true" />
+              <p className="mt-2 text-lg font-bold leading-none">Private</p>
+              <p className="mt-1 text-[11px] text-indigo-100/80">Tax IDs are masked</p>
+            </div>
           </div>
         </div>
       </section>
@@ -774,8 +852,25 @@ export function ComplexFinancialForm({
           )}
         </AnimatePresence>
 
-        {!isWizardMorphed && healedUi}
+        <div className="grid grid-cols-1 items-start gap-x-5 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_340px]">
+        <aside
+          aria-label="Filing assistant"
+          className="order-first lg:order-last lg:sticky lg:top-24 lg:max-h-[calc(100vh-10.5rem)] lg:overflow-y-auto lg:-mx-1 lg:px-1 lg:pb-2 aura-rail"
+        >
+          <div className="aura-assist-slot">{!isWizardMorphed && healedUi}</div>
+          {!isSubmitted && (
+            <div className="hidden lg:block">
+              <FilingSummary
+                sections={sectionStatuses}
+                completed={completedRequiredCount}
+                total={totalRequiredCount}
+                estimate={liabilityEstimate}
+              />
+            </div>
+          )}
+        </aside>
 
+        <div className="min-w-0">
         <AnimatePresence mode="wait" initial={false}>
           {isSubmitted ? (
             <motion.div
@@ -836,12 +931,21 @@ export function ComplexFinancialForm({
               transition={SWAP_TRANSITION}
             >
               <form onSubmit={handleSubmit} noValidate>
-                <Card className={showInlineHelp && targetField in formData ? 'ring-2 ring-indigo-300 border-indigo-300' : ''}>
-                  <CardHeader className="bg-slate-50/70">
+                <Card
+                  className={`!overflow-visible ${
+                    showInlineHelp && targetField in formData ? 'ring-2 ring-indigo-300 border-indigo-300' : ''
+                  }`}
+                >
+                  <CardHeader className="rounded-t-[20px] bg-slate-50/70">
                     <div className="flex flex-wrap items-center justify-between w-full gap-2">
-                      <div className="flex items-center gap-2">
-                        <Landmark className="w-4 h-4 text-indigo-600" aria-hidden="true" />
-                        <h3 className="text-sm font-bold text-slate-900">Finance &amp; Tax Form</h3>
+                      <div className="flex items-center gap-2.5">
+                        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+                          <Landmark className="w-4 h-4" aria-hidden="true" />
+                        </span>
+                        <div>
+                          <h3 className="text-sm font-bold text-slate-900">Finance &amp; Tax Form</h3>
+                          <p className="text-[11px] text-slate-500">All fields are required unless marked auto-computed</p>
+                        </div>
                       </div>
                       {isDebug && (
                         <Badge variant={showInlineHelp ? 'danger' : 'info'} size="sm" dot>
@@ -851,9 +955,9 @@ export function ComplexFinancialForm({
                     </div>
                   </CardHeader>
 
-                  <CardBody className="space-y-6">
+                  <CardBody className="space-y-8 lg:pt-3">
                     {/* Top Progress Indicator */}
-                    <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5">
+                    <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 lg:hidden">
                       <div className="flex items-center justify-between gap-2 text-xs">
                         <span className="font-semibold text-slate-800">
                           {completedRequiredCount} of {totalRequiredCount} required fields complete
@@ -892,11 +996,13 @@ export function ComplexFinancialForm({
 
                     {/* Section 1: Entity Details */}
                     <section aria-labelledby="section-entity-details" className="space-y-4">
-                      <div id="section-entity-details">
+                      <div id="section-entity-details" className="scroll-mt-24">
                         <FormSectionHeader
                           title="Entity Details"
                           description="Identify your organization, reporting quarter, industry code, and accounting basis."
-                          stepLabel="Section 1 of 4"
+                          step={1}
+                          totalSteps={4}
+                          status={sectionStatus('section-entity-details')}
                         />
                       </div>
 
@@ -910,7 +1016,7 @@ export function ComplexFinancialForm({
                           <div className="flex items-center justify-between gap-2">
                             <label
                               htmlFor="accounting_method"
-                              className="block text-xs font-semibold uppercase tracking-wider text-slate-800"
+                              className="block text-[13px] font-semibold text-slate-800"
                             >
                               Statutory Tax Accounting Basis
                             </label>
@@ -998,11 +1104,13 @@ export function ComplexFinancialForm({
 
                     {/* Section 2: Revenue & Deductions */}
                     <section aria-labelledby="section-revenue-deductions" className="space-y-4">
-                      <div id="section-revenue-deductions">
+                      <div id="section-revenue-deductions" className="scroll-mt-24">
                         <FormSectionHeader
                           title="Revenue &amp; Deductions"
                           description="Enter gross annual revenue, allowable deductions, and disallowed interest add-back."
-                          stepLabel="Section 2 of 4"
+                          step={2}
+                          totalSteps={4}
+                          status={sectionStatus('section-revenue-deductions')}
                         />
                       </div>
 
@@ -1015,11 +1123,13 @@ export function ComplexFinancialForm({
 
                     {/* Section 3: Tax Computation */}
                     <section aria-labelledby="section-tax-computation" className="space-y-4">
-                      <div id="section-tax-computation">
+                      <div id="section-tax-computation" className="scroll-mt-24">
                         <FormSectionHeader
                           title="Tax Computation"
                           description="Provide your blended tax rate to calculate reconciled net tax liability."
-                          stepLabel="Section 3 of 4"
+                          step={3}
+                          totalSteps={4}
+                          status={sectionStatus('section-tax-computation')}
                         />
                       </div>
 
@@ -1031,11 +1141,13 @@ export function ComplexFinancialForm({
 
                     {/* Section 4: Declaration */}
                     <section aria-labelledby="section-declaration" className="space-y-4">
-                      <div id="section-declaration">
+                      <div id="section-declaration" className="scroll-mt-24">
                         <FormSectionHeader
                           title="Declaration"
                           description="Enter the preparer tax ID and confirm your entries before submitting."
-                          stepLabel="Section 4 of 4"
+                          step={4}
+                          totalSteps={4}
+                          status={sectionStatus('section-declaration')}
                         />
                       </div>
 
@@ -1045,7 +1157,7 @@ export function ComplexFinancialForm({
 
                       <div className="space-y-2">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold uppercase tracking-wider text-slate-800">
+                          <span className="text-[13px] font-semibold text-slate-800">
                             Filing Attestation
                           </span>
                           <FieldTooltip
@@ -1091,7 +1203,7 @@ export function ComplexFinancialForm({
                               }
                               className="mt-0.5 rounded border-slate-400 text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 w-4 h-4 flex-shrink-0"
                             />
-                            <span className="text-xs text-slate-800 leading-relaxed select-none">
+                            <span className="text-[13px] text-slate-800 leading-relaxed select-none">
                               I confirm that the figures entered in this Schedule FT-889 demo form are complete and reconciled.
                             </span>
                           </span>
@@ -1136,7 +1248,7 @@ export function ComplexFinancialForm({
                     </section>
                   </CardBody>
 
-                  <CardFooter className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                  <CardFooter className="aura-submit-bar sticky bottom-0 z-20 rounded-b-[20px] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
                     <p
                       aria-live="polite"
                       className={`text-xs ${
@@ -1166,6 +1278,8 @@ export function ComplexFinancialForm({
             </motion.div>
           )}
         </AnimatePresence>
+        </div>
+        </div>
       </MotionConfig>
 
       <div className="aura-footer flex flex-wrap items-center justify-center gap-x-3 gap-y-1 pt-1 text-xs font-medium tracking-wide">

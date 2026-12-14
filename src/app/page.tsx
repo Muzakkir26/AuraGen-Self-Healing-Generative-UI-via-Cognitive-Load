@@ -331,7 +331,7 @@ export default function AuraGenPortalPage() {
 
       {/* Main Content Area */}
       <main
-        className={`flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-5 md:pt-8 space-y-4 ${
+        className={`flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-5 md:pt-8 space-y-4 ${
           isHudExpanded ? 'pb-[28rem] sm:pb-[25rem]' : 'pb-24 sm:pb-28'
         }`}
       >
